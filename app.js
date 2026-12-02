@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-02-8";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-02-9";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -6887,7 +6887,10 @@ function mantenerParaMenu(el, opciones) {
 async function borrarMedicion(m) {
   if (!m || !confirm(`¿Borrar la medición del ${fecha(String(m.fecha).slice(0, 10))}? No se puede deshacer.`)) return false;
   try {
-    if (m.autor) await S.api.borrarMedicion(m.id); // ya estaba en la base
+    // ¿ya está en la base? Las que vienen de la base traen autor; las recién guardadas en esta sesión, «creado».
+    // Las guardadas sin señal (todavía en pendientes) no se subieron: alcanza con sacarlas de la cola.
+    const sinSubir = S.pend.some((x) => x.op === "guardarMedicion" && x.args[0].id === m.id);
+    if (m.autor || (m.creado && !sinSubir)) await S.api.borrarMedicion(m.id);
     S.pend = S.pend.filter((x) => !(x.op === "guardarMedicion" && x.args[0].id === m.id));
     guardarPend();
     quitarBorrador(m.id);
