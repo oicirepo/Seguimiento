@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-08-2";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-08-3";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -288,7 +288,7 @@ async function salirCuenta() {
     if (!S.api) S.api = envolverApi(await conTiempo(crearApi(), 20000));
     await conTiempo(S.api.salir(), 15000);
   } catch (e) {
-    aviso("No se pudo cerrar la sesión porque no hay conexión con Neon. Probá de nuevo en un rato.", true);
+    aviso("No se pudo cerrar la sesión porque no hay conexión con la base de datos. Probá de nuevo en un rato.", true);
     return;
   }
   borrarGuardado();
@@ -618,7 +618,7 @@ async function iniciar() {
   } catch (e) {
     mostrar("vista-ingreso");
     $("#error-ingreso").hidden = false;
-    $("#error-ingreso").textContent = "No se pudo conectar con Neon desde esta red. Revisá la conexión y recargá la página; si estás en una red de empresa, puede estar bloqueando el acceso.";
+    $("#error-ingreso").textContent = "No se pudo conectar con la base de datos desde esta red. Revisá la conexión y recargá la página; si estás en una red de empresa, puede estar bloqueando el acceso.";
     return;
   }
   prepararIngreso();
@@ -773,7 +773,7 @@ async function entrarApp() {
       // no es que la cuenta no esté habilitada: no hay conexión con la base
       mostrar("vista-ingreso");
       $("#error-ingreso").hidden = false;
-      $("#error-ingreso").textContent = "No se pudo conectar con Neon desde esta red. Probá de nuevo; si estás en una red de empresa, puede estar bloqueando el acceso.";
+      $("#error-ingreso").textContent = "No se pudo conectar con la base de datos desde esta red. Probá de nuevo; si estás en una red de empresa, puede estar bloqueando el acceso.";
       return;
     }
   }
@@ -951,7 +951,7 @@ async function cargarUnaVez() {
       const d = document.createElement("div");
       d.className = "aviso mal";
       d.textContent = sinRed(e)
-        ? "No llegan los datos desde Neon: esta red no responde o está bloqueando el acceso. Probá con otra conexión."
+        ? "No llegan los datos de la base: esta red no responde o está bloqueando el acceso. Probá con otra conexión."
         : "No se pudieron cargar las obras: " + e.message;
       $("#avisos").append(d);
       setTimeout(() => d.remove(), 9000);

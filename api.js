@@ -1,5 +1,6 @@
-// Capa de datos: Neon (Data API + Neon Auth) o modo demostración (?demo=1).
-import { NEON_AUTH_URL, NEON_DATA_API_URL } from "./config.js";
+// Capa de datos: Neon (Data API + Neon Auth), una instalación propia (API_LOCAL en config.js)
+// o modo demostración (?demo=1).
+import * as CFG from "./config.js";
 
 // mismo criterio que la base (sql/parte31 y parte39): cuentas @antel.com.uy o @mail.antel.com.uy
 export const CORREO_ANTEL = /^[^@\s]+@(mail\.)?antel\.com\.uy$/i;
@@ -14,8 +15,14 @@ function chequear({ data, error }, que) {
 }
 
 async function crearNeon() {
-  const { createClient } = await import("./vendor/neon.js");
-  const neon = createClient({ auth: { url: NEON_AUTH_URL }, dataApi: { url: NEON_DATA_API_URL } });
+  let neon;
+  if (CFG.API_LOCAL) {
+    const { crearClienteLocal } = await import("./cliente-local.js");
+    neon = crearClienteLocal(CFG.API_LOCAL);
+  } else {
+    const { createClient } = await import("./vendor/neon.js");
+    neon = createClient({ auth: { url: CFG.NEON_AUTH_URL }, dataApi: { url: CFG.NEON_DATA_API_URL } });
+  }
   const editarCapa = async (tipo, id, cambios, que) => {
     const { error } = await neon.rpc("editar_capa", { p_tipo: tipo, p_id: id, p_cambios: cambios });
     if (!error) return;
