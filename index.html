@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2026-12-09-1">
+  <link rel="stylesheet" href="styles.css?v=2026-12-09-2">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 9 29h3l1.6-6h4.8l1.6 6h3L16 3Zm0 8 1.8 9h-3.6L16 11Z' fill='%231B2A35'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -85,7 +85,11 @@
   <!-- Aplicación -->
   <div id="vista-app" class="app" hidden>
     <header class="barra">
-      <h1 class="marca">Obras <span>OICI</span></h1>
+      <h1 class="solo-lector">Seguimiento y mantenimiento de obras OICI</h1>
+      <div class="modos" role="group" aria-label="Sector de trabajo">
+        <button type="button" class="modo" data-modo-app="obra" aria-pressed="true" title="Seguimiento de obras: proyectos, obras, recepciones"><span class="m-largo">Seguimiento de obras</span><span class="m-corto">Seguimiento</span> <span class="m-oici">OICI</span></button>
+        <button type="button" class="modo" data-modo-app="mant" aria-pressed="false" title="Mantenimiento: estructuras con recepción definitiva y sus mediciones"><span class="m-largo">Mantenimiento obras</span><span class="m-corto">Mantenimiento</span> <span class="m-oici">OICI</span></button>
+      </div>
       <div class="usuario">
         <button class="boton boton-chico" id="boton-dxf" type="button" hidden title="Exportar a DXF lo que se ve en el mapa (coordenadas UTM 21 S). Aparece de cerca, desde 1:20.000">DXF</button>
         <button class="boton boton-chico" id="abrir-tabla" type="button" title="Tabla con todos los valores de una capa, como en QGIS; desde ahí se exporta a PDF y Excel">Tabla</button>
@@ -176,6 +180,6 @@
 
   <div class="avisos" id="avisos" aria-live="polite"></div>
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="app.js?v=2026-12-09-1"></script>
+  <script type="module" src="app.js?v=2026-12-09-2"></script>
 </body>
 </html>

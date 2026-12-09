@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-1";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-2";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -20,6 +20,11 @@ const CAT = {
   provisoria:  { nombre: "Terminada, con provisoria", color: "#a9a9a9", grupo: "cerrada", terminada: true },
   recibida:    { nombre: "Terminada, con definitiva", color: "#838383", grupo: "cerrada", terminada: true },
   terminada:   { nombre: "Terminada",               color: "#838383", grupo: "cerrada", terminada: true },
+  // Mantenimiento: estructuras con recepción definitiva, según cuándo toca la próxima medición (cada 2 años)
+  m_vencida:   { nombre: "Medición vencida",          color: "#c1272d", grupo: "mant" },
+  m_pronto:    { nombre: "Medición en menos de 6 meses", color: "#f2d024", grupo: "mant" },
+  m_aldia:     { nombre: "Al día",                    color: "#2e9e44", grupo: "mant" },
+  m_sinfecha:  { nombre: "Sin fecha de RD",           color: "#bdbdbd", grupo: "mant" },
 };
 // Árbol de capas, igual que en QGIS / QField.
 const CAPAS = [
@@ -31,7 +36,12 @@ const CAPAS = [
     cats: ["sinrecep", "provisoria", "recibida"], on: false },
   { id: "obras", grupo: "OBRAS", nombre: "Obras", tipo: "obra",
     cats: ["proyecto", "aprobado_o", "infra", "terminada"], on: true, apagadas: ["terminada"] },
+  // solo en Mantenimiento
+  { id: "mant", grupo: "MANTENIMIENTO", nombre: "Estructuras en mantenimiento", tipo: "mant", modo: "mant",
+    cats: ["m_vencida", "m_pronto", "m_aldia", "m_sinfecha"], on: true },
 ];
+// Las capas del modo en que se está trabajando (Seguimiento de obras o Mantenimiento)
+const capasDelModo = () => CAPAS.filter((c) => (c.modo || "obra") === S.modo);
 // Qué símbolo queda arriba cuando dos se tocan: primero lo que está en obra, después recepciones,
 // proyectos y al fondo las terminadas.
 const PRIORIDAD = { obra: 3000, recepcion: 2000, proyecto: 1000, cerrada: 0 };
@@ -39,6 +49,7 @@ const capaDe = (tipo, cat) => CAPAS.find((c) => c.tipo === tipo && c.cats.includ
 
 // Formas de QGIS: MÁSTIL triángulo, MONOPOLO círculo, Obras cuadrado, COSITIO asterisco.
 function forma(tipo, o) {
+  // las de mantenimiento son estructuras: misma forma (mástil o monopolo)
   if (tipo === "obra") return String(o.descripcion || "").toUpperCase() === "COSITIO" ? "asterisco" : "cuadrado";
   return /^M[ÁA]STIL/i.test(o.estructura || "") ? "triangulo" : "circulo";
 }
@@ -93,7 +104,16 @@ function categoriaTerminada(o) {
 }
 const terminadaEst = (tipo, o) => tipo === "estructura" && (o.estado === "FIN" || (o.etapa || 1) >= 5);
 
+// Mantenimiento: la próxima medición es 2 años después de la última de mantenimiento (o de la RD)
+const diasAProxima = (o) => (o.proxima_medicion ? Math.round((new Date(String(o.proxima_medicion).slice(0, 10) + "T12:00:00") - new Date(hoy() + "T12:00:00")) / 864e5) : null);
+function categoriaMant(o) {
+  const d = diasAProxima(o);
+  if (d == null) return "m_sinfecha";
+  return d < 0 ? "m_vencida" : d < 183 ? "m_pronto" : "m_aldia";
+}
+
 function categoria(tipo, o) {
+  if (tipo === "mant") return categoriaMant(o);
   const e = o.estado, et = o.etapa || 1;
   if (tipo === "obra") {
     if (e === "FIN") return "terminada";
@@ -139,7 +159,8 @@ function aviso(texto, mal = false, ms = 0) {
 // ------------------------------------------------------------ estado
 const S = {
   api: null, usuario: null, perfil: null,
-  datos: { estructura: [], obra: [], relev: [], amoj: [], tri: [], padr: [] },
+  datos: { estructura: [], obra: [], relev: [], amoj: [], tri: [], padr: [], mant: [] },
+  modo: "obra", // "obra" (Seguimiento de obras) o "mant" (Mantenimiento)
   capaOn: { ...Object.fromEntries(CAPAS.map((c) => [c.id, c.on])), relev: true, amoj: true, tri: true, padr: true },
   catOn: Object.fromEntries(CAPAS.flatMap((c) => c.cats.map((k) => [`${c.id}:${k}`, !(c.apagadas || []).includes(k)]))),
   abiertoArbol: Object.fromEntries(CAPAS.map((c) => [c.id, c.on])),
@@ -148,7 +169,14 @@ const S = {
   mapa: null, base: {}, marcadores: new Map(), primeraVez: true,
   baseNombre: "Gris (como QGIS)", deptosOn: true, callesGris: 0.3,
 };
-const editor = () => S.perfil?.rol === "EDITOR";
+// Cada usuario es de un sector (obras o mantenimiento): ve los dos, pero edita solo en el suyo.
+// El jefe y el administrador editan en los dos. Sin sql/parte45 todos son de obras.
+const sectorDe = () => S.perfil?.sector || "obras";
+const editorObra = () => S.perfil?.rol === "EDITOR" && (sectorDe() === "obras" || !!S.perfil.jefe || !!S.perfil.admin);
+const editorMant = () => S.perfil?.rol === "EDITOR" && (sectorDe() === "mantenimiento" || !!S.perfil.jefe || !!S.perfil.admin);
+const editor = () => (S.modo === "mant" ? editorMant() : editorObra());
+// una medición la edita quien puede en el sector donde se hizo
+const puedeMedicion = (m) => ((m?.origen || "obra") === "mantenimiento" ? editorMant() : editorObra());
 
 // ------------------------------------------------------------ recordar cómo dejaste las capas (en este dispositivo)
 const CLAVE_ESTADO = "obras-oici-capas-v1";
@@ -156,7 +184,7 @@ function guardarEstado() {
   try {
     localStorage.setItem(CLAVE_ESTADO, JSON.stringify({
       capaOn: S.capaOn, catOn: S.catOn, abiertoArbol: S.abiertoArbol, base: S.baseNombre, deptosOn: S.deptosOn,
-      callesGris: S.callesGris, mias: !!S.f.mias,
+      callesGris: S.callesGris, mias: !!S.f.mias, modo: S.modo,
     }));
   } catch (e) { /* sin almacenamiento: se usan los valores de siempre */ }
 }
@@ -170,6 +198,7 @@ function leerEstado() {
     if (typeof g.base === "string") S.baseNombre = g.base;
     if (typeof g.deptosOn === "boolean") S.deptosOn = g.deptosOn;
     if (typeof g.callesGris === "number") S.callesGris = Math.min(Math.max(g.callesGris, 0), 0.8);
+    if (g.modo === "obra" || g.modo === "mant") S.modo = g.modo;
   } catch (e) { /* estado guardado inválido: se ignora */ }
 }
 // Tipo de usuario: "con obras" (es director de obra y ve primero las suyas) o "ve todas".
@@ -187,7 +216,8 @@ function esMia(o) {
 
 function pasaFiltros(tipo, o) {
   const f = S.f, t = normal(f.texto);
-  if (f.mias && !esMia(o)) return false;
+  if (tipo === "mant") tipo = "estructura";       // en Mantenimiento son estructuras
+  else if (f.mias && !esMia(o)) return false;      // «Mis obras» es de Seguimiento
   if (f.director && !partesDO(o.director_obra).some((p) => normal(p) === normal(f.director))) return false;
   if (f.licitacion && o.licitacion !== f.licitacion) return false;
   if (f.anio && String(o.anio ?? "") !== f.anio) return false;
@@ -211,6 +241,10 @@ const filtrosActivos = () => ["mias", "texto", "director", "licitacion", "estruc
 // Una entrada por capa en la que está cada elemento (una estructura terminada sin
 // recepción definitiva aparece en Recepciones y en Terminadas).
 function todas() {
+  if (S.modo === "mant") {
+    const capa = CAPAS.find((c) => c.id === "mant");
+    return (S.datos.mant || []).map((o) => ({ tipo: "mant", o, cat: categoriaMant(o), capa }));
+  }
   const out = [];
   for (const tipo of ["estructura", "obra"]) for (const o of S.datos[tipo]) {
     if (terminadaEst(tipo, o)) {
@@ -231,7 +265,13 @@ function unicos(xs) {
   return xs.filter((x) => { const k = `${x.tipo}:${x.o.id}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
 }
 
+const ORDEN_MANT = ["m_vencida", "m_pronto", "m_aldia", "m_sinfecha"];
 function visibles() {
+  // Mantenimiento: primero lo vencido y lo que vence antes
+  if (S.modo === "mant") return todas().filter((x) => S.capaOn.mant && S.catOn[`mant:${x.cat}`] && pasaFiltros(x.tipo, x.o))
+    .sort((a, b) => ORDEN_MANT.indexOf(a.cat) - ORDEN_MANT.indexOf(b.cat)
+      || String(a.o.proxima_medicion || "9999").localeCompare(String(b.o.proxima_medicion || "9999"))
+      || String(a.o.codigo).localeCompare(String(b.o.codigo)));
   const orden = ["obra", "recepcion", "proyecto", "cerrada"];
   // si está prendida en dos capas, se dibuja una vez, con el símbolo de la más importante
   return unicos(todas().filter((x) => x.capa && S.capaOn[x.capa.id] && S.catOn[`${x.capa.id}:${x.cat}`] && pasaFiltros(x.tipo, x.o))
@@ -604,7 +644,7 @@ async function iniciar() {
     // Abre al instante con lo último que se vio y después busca lo nuevo.
     S.usuario = { email: guardado.email };
     S.perfil = guardado.perfil;
-    S.datos = { estructura: [], obra: [], relev: [], amoj: [], tri: [], padr: [], ...guardado.datos };
+    S.datos = { estructura: [], obra: [], relev: [], amoj: [], tri: [], padr: [], mant: [], ...guardado.datos };
     S.relevFalta = guardado.relevFalta;
     S.datosDe = guardado.cuando;
     mostrarApp();
@@ -796,8 +836,127 @@ function ponerUsuario() {
   $("#nombre-usuario").textContent = S.perfil.nombre;
   $("#boton-usuarios").hidden = !S.perfil.admin;
   $("#boton-historial").hidden = !S.perfil.admin;
-  $("#boton-nuevo").hidden = !editor();
-  $("#boton-poligono").hidden = !editor();
+  ponerModo();
+}
+
+// ------------------------------------------------------------ Seguimiento de obras / Mantenimiento
+// Todos ven los dos modos; cada uno edita solo en el de su sector (el jefe y el administrador, en los dos).
+function ponerModo() {
+  const mant = S.modo === "mant";
+  document.querySelectorAll("[data-modo-app]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modoApp === S.modo)));
+  $("#vista-app").classList.toggle("modo-mant", mant);
+  $("#boton-nuevo").hidden = mant || !editor();
+  $("#boton-poligono").hidden = mant || !editor();
+  $("#abrir-tabla").hidden = mant;
+  document.title = mant ? "Mantenimiento obras OICI" : "Seguimiento de obras OICI";
+  requestAnimationFrame(ajustarModos);
+}
+// Si en la barra no entran los dos títulos (celular con botones de editor), queda solo el activo, con ⇄ para cambiar
+function ajustarModos() {
+  const barra = $(".barra");
+  if (!barra) return;
+  barra.classList.remove("compacta");
+  // ¿el último botón de la derecha se sale de la barra?
+  const botones = [...barra.querySelectorAll(".usuario > *")].filter((x) => x.offsetParent);
+  const derecha = Math.max(0, ...botones.map((x) => x.getBoundingClientRect().right));
+  const modos = barra.querySelector(".modos");
+  const compacta = derecha > Math.min(barra.getBoundingClientRect().right, innerWidth) - 2 || barra.scrollWidth > barra.clientWidth + 1
+    || (modos && modos.scrollWidth > modos.clientWidth + 1);
+  barra.classList.toggle("compacta", compacta);
+  document.querySelectorAll("[data-modo-app]").forEach((b) => {
+    const activo = b.dataset.modoApp === S.modo, otro = S.modo === "mant" ? "Seguimiento de obras" : "Mantenimiento";
+    b.title = activo ? (compacta ? `Tocá para pasar a ${otro}` : "") : `Pasar a ${b.dataset.modoApp === "mant" ? "Mantenimiento" : "Seguimiento de obras"}`;
+  });
+}
+addEventListener("resize", () => requestAnimationFrame(ajustarModos));
+function cambiarModo(m) {
+  if (m === S.modo) return;
+  if (S.abierta) { S.abierta = null; $("#ficha").hidden = true; fichaAlCostado(false); }
+  if (!$("#tabla").hidden) cerrarTabla();
+  S.modo = m;
+  ponerModo();
+  if (UI.modo === "capas") $("#titulo-panel").textContent = m === "mant" ? "Capas de mantenimiento" : TITULOS_PANEL.capas;
+  pintar();
+  if (m === "mant" && S.mantFalta) aviso("Para ver Mantenimiento falta preparar la base: corré sql/parte45_mantenimiento.sql en Neon y tocá Refresh schema cache.", true, 9000);
+}
+function notaMantenimiento() {
+  if (S.mantFalta) return `<p class="nota aviso-filtro">Falta preparar la base para Mantenimiento (sql/parte45_mantenimiento.sql).</p>`;
+  const sin = (S.datos.mant || []).filter((o) => !o.fecha_rd).length;
+  return `<p class="nota aviso-filtro">Estructuras con recepción definitiva. La próxima medición toca 2 años después de la última de mantenimiento, o de la recepción definitiva si todavía no hay.${sin ? ` ${sin === 1 ? "Una no tiene" : `${sin} no tienen`} cargada la fecha de RD: se carga en su ficha.` : ""}</p>`;
+}
+// Vuelve a pedir las estructuras de mantenimiento (después de cargar una medición o la fecha de RD)
+async function refrescarMant() {
+  try {
+    S.datos.mant = (await S.api.mantenimiento()) || [];
+    S.mantFalta = false;
+    guardarDatos();
+    if (S.abierta?.tipo === "mant") {
+      const o = S.datos.mant.find((x) => x.id === S.abierta.id);
+      if (o && !$("#ficha").hidden) pintarFichaMant(o);
+    }
+    pintar();
+  } catch (e) { if (!sinRed(e)) aviso(e.message === "FALTA_MANTENIMIENTO" ? "Falta preparar la base para Mantenimiento." : e.message, true); }
+}
+
+function abrirFichaMant(id) {
+  const o = (S.datos.mant || []).find((x) => x.id === id);
+  if (!o) return aviso("Esa estructura no está en mantenimiento.", true);
+  S.abierta = { tipo: "mant", id };
+  $("#ficha").hidden = false;
+  fichaAlCostado(true);
+  pintarFichaMant(o);
+  pintar();
+  const m = S.marcadores.get(`mant:${id}`);
+  if (m && window.innerWidth > 760) S.mapa.panTo(m.getLatLng());
+}
+function pintarFichaMant(o) {
+  const cat = categoriaMant(o), c = CAT[cat], d = diasAProxima(o);
+  const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencida hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
+  const puedeRD = editorMant() || editorObra();
+  const datos = [["Nombre", o.nombre], ["Estructura", o.estructura], ["Licitación", o.licitacion], ["Año", o.anio],
+    ["Director de obra", o.director_obra], ["Fin de obra", fecha(o.fecha_fin && String(o.fecha_fin).slice(0, 10))]];
+  const ficha = $("#ficha");
+  ficha.innerHTML = `
+    <div class="ficha-cabeza">
+      ${barraCerrar("Volver a la lista")}
+      <div class="codigo-fila"><p class="codigo">${esc(o.codigo)}</p>${candadoHtml("estructura", o, editorObra())}</div>
+      <p class="tipo-obra">Estructura en mantenimiento${o.nombre ? ` · <b class="nombre-estructura">${esc(o.nombre)}</b>` : ""}</p>
+      <p class="etapa-actual">${simbolo("mant", o, cat)}${esc(c.nombre)} <small>${esc(detalle)}</small></p>
+      <div class="atajos">
+        ${atajo(o.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${o.lat}%2C${o.lon}&travelmode=driving` : "", "maps", "Maps")}
+        ${atajo(o.lat != null ? `https://waze.com/ul?ll=${o.lat},${o.lon}&navigate=yes` : "", "waze", "Waze")}
+      </div>${herramientasHtml("estructura", o)}
+    </div>
+    <div class="ficha-bloque">
+      <h2>Plan de mantenimiento</h2>
+      <dl class="datos">
+        <dt>Recepción definitiva</dt><dd>${puedeRD ? `<input type="date" id="fecha-rd" class="fecha-rd" value="${esc(o.fecha_rd ? String(o.fecha_rd).slice(0, 10) : "")}" aria-label="Fecha de recepción definitiva">` : fecha(o.fecha_rd && String(o.fecha_rd).slice(0, 10))}</dd>
+        <dt>Última medición</dt><dd>${fecha(o.ultima_medicion && String(o.ultima_medicion).slice(0, 10))}</dd>
+        <dt>Próxima medición</dt><dd>${o.proxima_medicion ? fecha(String(o.proxima_medicion).slice(0, 10)) : "—"}</dd>
+        <dt>Mediciones</dt><dd>${o.mediciones_mant || 0} de mantenimiento · ${o.mediciones_obra || 0} de obra</dd>
+      </dl>
+      <p class="nota">Las mediciones se hacen cada 2 años: la próxima se cuenta desde la última de mantenimiento, o desde la recepción definitiva.
+        Las de obra se ven en la misma lista, marcadas «Obra».${editorMant() ? "" : " Tu usuario es de solo lectura en Mantenimiento."}</p>
+    </div>
+    <div class="ficha-bloque">
+      <h2>Datos de la estructura</h2>
+      <dl class="datos">${datos.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v ?? "—") || "—"}</dd>`).join("")}</dl>
+      <button type="button" class="enlace" id="ver-en-obra">Ver su ficha de obra (hitos y cuaderno)</button>
+    </div>`;
+  enlazarCerrar(ficha, cerrarFicha);
+  enlazarCandado(ficha, "estructura", o, editorObra());
+  enlazarHerramientas(ficha, "estructura", o);
+  const rd = $("#fecha-rd", ficha);
+  if (rd) rd.onchange = async () => {
+    if (!navigator.onLine) return aviso("Para cambiar la fecha hace falta conexión.", true);
+    rd.disabled = true;
+    try {
+      await S.api.mantFechaRD(o.id, rd.value || null);
+      aviso(rd.value ? `Recepción definitiva: ${fecha(rd.value)}` : "Fecha de recepción definitiva borrada");
+      await refrescarMant();
+    } catch (e) { aviso(e.message, true, 8000); rd.disabled = false; }
+  };
+  $("#ver-en-obra", ficha).onclick = () => { const id = o.id; cambiarModo("obra"); abrirFicha("estructura", id); };
 }
 
 function mostrarApp() {
@@ -812,6 +971,14 @@ function mostrarApp() {
     const g = leerJSON(CLAVE_ESTADO);
     S.f.mias = typeof g?.mias === "boolean" ? g.mias : true;
   }
+  // modo: como lo dejó en este dispositivo; la primera vez, el de su sector
+  const g0 = leerJSON(CLAVE_ESTADO);
+  S.modo = g0?.modo === "obra" || g0?.modo === "mant" ? g0.modo : sectorDe() === "mantenimiento" ? "mant" : "obra";
+  document.querySelectorAll("[data-modo-app]").forEach((b) => (b.onclick = () => {
+    // en la barra compacta solo se ve el activo: tocarlo pasa al otro
+    if (b.dataset.modoApp !== S.modo) return cambiarModo(b.dataset.modoApp);
+    if ($(".barra").classList.contains("compacta")) cambiarModo(S.modo === "mant" ? "obra" : "mant");
+  }));
   $("#mi-do").onclick = () => preguntarDO(true);
   $("#boton-nuevo").onclick = abrirNuevo;
   $("#boton-poligono").onclick = () => abrirDibujo(DIB.ultimoDestino || "triangulo");
@@ -975,6 +1142,12 @@ async function cargarUnaVez() {
   } catch (e) {
     if (!sinRed(e)) { Object.assign(S.datos, { amoj: [], tri: [], padr: [] }); S.agriFalta = true; } // falta sql/parte15_agrimensura.sql
   }
+  try {
+    S.datos.mant = (await conTiempo(S.api.mantenimiento(), 20000)) || [];
+    S.mantFalta = false;
+  } catch (e) {
+    if (!sinRed(e)) { S.datos.mant = []; S.mantFalta = true; } // falta sql/parte45_mantenimiento.sql
+  }
   S.datosDe = Date.now();
   S.reintentos = 0;
   reaplicarPendientes();
@@ -1002,9 +1175,9 @@ function pintarCapas() {
   const t = todas().filter((x) => pasaFiltros(x.tipo, x.o));
   const n = (capa, cat) => t.filter((x) => x.capa === capa && (!cat || x.cat === cat)).length;
   const ejemplo = (capa) => (capa.tipo === "obra" ? { descripcion: "OBRA" } : { estructura: "MONOPOLO" });
-  const grupos = [...new Set(CAPAS.map((c) => c.grupo))];
+  const grupos = [...new Set(capasDelModo().map((c) => c.grupo))];
   const html = grupos.map((g) => {
-    const capas = CAPAS.filter((c) => c.grupo === g);
+    const capas = capasDelModo().filter((c) => c.grupo === g);
     const alguna = capas.some((c) => S.capaOn[c.id]), todasOn = capas.every((c) => S.capaOn[c.id]);
     return `<div class="arbol-grupo">
       <label class="nodo nodo-grupo"><input type="checkbox" data-grupo="${g}" ${alguna ? "checked" : ""} data-medio="${alguna && !todasOn}"> ${esc(g)}</label>
@@ -1023,12 +1196,12 @@ function pintarCapas() {
   }).join("");
   const p = $("#panel-capas");
   p.innerHTML = `${html}
-
+    ${S.modo === "mant" ? notaMantenimiento() : ""}
     ${filtrosActivos() ? `<p class="nota aviso-filtro">Hay ${filtrosActivos()} filtro${filtrosActivos() > 1 ? "s" : ""} activo${filtrosActivos() > 1 ? "s" : ""}: las cantidades ya los tienen en cuenta.</p>` : ""}`;
   p.querySelectorAll('[data-medio="true"]').forEach((el) => (el.indeterminate = true));
   p.onchange = (ev) => {
     const el = ev.target;
-    if (el.dataset.grupo) CAPAS.filter((c) => c.grupo === el.dataset.grupo).forEach((c) => (S.capaOn[c.id] = el.checked));
+    if (el.dataset.grupo) capasDelModo().filter((c) => c.grupo === el.dataset.grupo).forEach((c) => (S.capaOn[c.id] = el.checked));
     if (el.dataset.capa) S.capaOn[el.dataset.capa] = el.checked;
     if ("relev" in el.dataset) S.capaOn.relev = el.checked;
     if (el.dataset.cat) S.catOn[el.dataset.cat] = el.checked;
@@ -2351,7 +2524,10 @@ function pintarReferencias() {
   const f = (tp, o, nm) => `<li>${svgForma(forma(tp, o), "#ffffff", "#7a7a7a", forma(tp, o) === "asterisco" ? 17 : 14)}<span>${nm}</span></li>`;
   const c = (cat, tp = "estructura", o = { estructura: "MONOPOLO" }) => `<li>${simbolo(tp, o, cat, 0.95)}<span>${esc(CAT[cat].nombre)}</span></li>`;
   const linea = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 9 6 3l5 5 6-6" fill="none" stroke="#9a9a9a" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-  $("#panel-referencias").innerHTML = `
+  const mant = S.modo === "mant" ? `<section class="ajustes-bloque"><h3>Mantenimiento: próxima medición (cada 2 años)</h3><ul class="leyenda">
+      ${c("m_vencida", "mant")}${c("m_pronto", "mant")}${c("m_aldia", "mant")}${c("m_sinfecha", "mant")}</ul>
+      <p class="nota" style="margin:8px 0 0">Se cuenta desde la última medición de mantenimiento o, si todavía no hay, desde la recepción definitiva.</p></section>` : "";
+  $("#panel-referencias").innerHTML = `${mant}
     <section class="ajustes-bloque"><h3>Formas</h3><ul class="leyenda">
       ${f("estructura", { estructura: "MÁSTIL" }, "Mástil")}${f("estructura", { estructura: "MONOPOLO" }, "Monopolo")}
       ${f("obra", { descripcion: "OBRA" }, "Obra")}${f("obra", { descripcion: "COSITIO" }, "Cositio")}</ul></section>
@@ -2451,7 +2627,8 @@ function pintarFiltros() {
 }
 
 function pintarLista(v) {
-  $("#resumen-lista").textContent = `${v.length} ${v.length === 1 ? "obra visible" : "obras visibles"}` +
+  const que = S.modo === "mant" ? ["estructura visible", "estructuras visibles"] : ["obra visible", "obras visibles"];
+  $("#resumen-lista").textContent = `${v.length} ${v.length === 1 ? que[0] : que[1]}` +
     (filtrosActivos() ? `, con ${filtrosActivos()} filtro${filtrosActivos() > 1 ? "s" : ""}` : "");
   const lista = $("#lista");
   lista.innerHTML = v.length ? v.map((x) => filaHtml(x)).join("")
@@ -2480,7 +2657,8 @@ function pintar(rehacerFiltros = true) {
 
 function filaHtml({ tipo, o, cat }, eti = "") {
   const c = CAT[cat];
-  const sub = tipo === "estructura"
+  if (tipo === "mant" && !eti && o.proxima_medicion) eti = `${esc(c.nombre)} · próxima ${fecha(String(o.proxima_medicion).slice(0, 10))}`;
+  const sub = tipo === "estructura" || tipo === "mant"
     ? [o.estructura, o.licitacion, o.director_obra].filter(Boolean).join(", ")
     : [o.sala, o.localidad, o.director_obra].filter(Boolean).join(", ");
   const actual = S.abierta && S.abierta.tipo === tipo && S.abierta.id === o.id;
@@ -2488,7 +2666,7 @@ function filaHtml({ tipo, o, cat }, eti = "") {
     <span class="sim">${simbolo(tipo, o, cat, 0.95)}</span>
     <span class="cod">${esc(o.codigo)}</span>
     <span class="eti">${eti || esc(c.nombre)}${atrasada(o) ? ` <span class="atraso-txt">atrasada</span>` : ""}</span>
-    <span class="sub">${esc(sub) || (tipo === "obra" ? "Obra" : "Estructura")}</span></li>`;
+    <span class="sub">${esc(tipo === "mant" && o.nombre ? [o.nombre, sub].filter(Boolean).join(", ") : sub) || (tipo === "obra" ? "Obra" : "Estructura")}</span></li>`;
 }
 
 function enlazarFilas(cont) {
@@ -2528,6 +2706,7 @@ function prepararMapa() {
   agregarBotonBase();
   agregarBotonDxf();
   S.base[S.baseNombre].addTo(S.mapa);
+  ponerModo();
   $("#mapa").classList.toggle("fondo-oscuro", S.baseNombre.startsWith("Gris"));
   // Departamentos va de fondo: su panel queda debajo de los símbolos (que van en markerPane, 600).
   const panel = S.mapa.createPane("deptos");
@@ -2638,6 +2817,7 @@ function fichaAlCostado(abrir) {
   if (!UI.plegado) pintarPanel();
 }
 async function abrirFicha(tipo, id) {
+  if (tipo === "mant") return abrirFichaMant(id);
   S.abierta = { tipo, id };
   const ficha = $("#ficha");
   ficha.hidden = false;
@@ -3172,16 +3352,16 @@ const puntoCandado = (clave, px = 12) => {
   if (!c) return `<span class="candado-punto vacio" style="width:${px}px;height:${px}px"></span>`;
   return `<span class="candado-punto${c.punta ? " punta" : ""}" style="width:${px}px;height:${px}px;background:${c.color};border-color:${c.borde || "rgba(255,255,255,.35)"}"></span>`;
 };
-function candadoHtml(tipo, o) {
+function candadoHtml(tipo, o, puede = editor()) {
   const { clave, auto } = candadoDe(o);
   const nombre = CANDADOS[clave]?.nombre || "sin datos";
-  return `<button type="button" class="candado" id="candado" ${editor() ? "" : "disabled"}
-      title="Candado: ${esc(nombre)}${auto ? " (automático, según la zona)" : " (elegido a mano)"}${editor() ? ". Tocá para cambiarlo" : ""}">
+  return `<button type="button" class="candado" id="candado" ${puede ? "" : "disabled"}
+      title="Candado: ${esc(nombre)}${auto ? " (automático, según la zona)" : " (elegido a mano)"}${puede ? ". Tocá para cambiarlo" : ""}">
       <span>${esc(nombre)}</span>${puntoCandado(clave, 11)}</button>`;
 }
-function enlazarCandado(ficha, tipo, o) {
+function enlazarCandado(ficha, tipo, o, puede = editor()) {
   const b = $("#candado", ficha);
-  if (!b || !editor()) return;
+  if (!b || !puede) return;
   b.onclick = (ev) => {
     ev.stopPropagation();
     document.querySelector(".candado-menu")?.remove();
@@ -3205,8 +3385,8 @@ function enlazarCandado(ficha, tipo, o) {
         if (base) base.candado = v;
         cambiarFichaGuardada(tipo, o.id, (g) => { g.o.candado = v; });
         guardarDatos();
-        b.outerHTML = candadoHtml(tipo, o);
-        enlazarCandado(ficha, tipo, o);
+        b.outerHTML = candadoHtml(tipo, o, puede);
+        enlazarCandado(ficha, tipo, o, puede);
         aviso(v ? `Candado: ${CANDADOS[v].nombre}` : "Candado automático, según la zona");
       } catch (e) {
         aviso(/no hay campos|column/i.test(e.message) ? "Falta preparar la base para el candado: corré sql/parte23_candado.sql en Neon y tocá Refresh schema cache." : e.message, true, 9000);
@@ -3280,18 +3460,26 @@ async function abrirAdmin() {
         <option value="__otro">Otro (escribir)…</option></select></label>
       <input name="ini_otro" placeholder="Iniciales como figuran en D.O., ej. G.S." autocomplete="off" hidden></div>`;
   };
-  const tipoTexto = (c) => (c.con_obras ?? !!c.iniciales_do) ? `con obras${c.iniciales_do ? " · " + esc(c.iniciales_do) : " · D.O. sin elegir"}` : "ve todas";
+  const tipoTexto = (c) => (c.sector === "mantenimiento" ? "Mantenimiento" : (c.con_obras ?? !!c.iniciales_do) ? `con obras${c.iniciales_do ? " · " + esc(c.iniciales_do) : " · D.O. sin elegir"}` : "ve todas")
+    + (c.jefe ? " · jefe" : "");
+  // Sector: dónde edita (en el otro solo mira). El jefe edita en los dos.
+  const sectorSel = (c) => `<div class="dos"><label>Sector<select name="sector">
+      <option value="obras" ${(c?.sector || "obras") === "obras" ? "selected" : ""}>Seguimiento de obras</option>
+      <option value="mantenimiento" ${c?.sector === "mantenimiento" ? "selected" : ""}>Mantenimiento</option></select></label>
+    <label class="check jefe-check"><input type="checkbox" name="jefe" ${c?.jefe ? "checked" : ""}> Jefe de oficina (edita en los dos)</label></div>`;
   const rolSel = (r) => `<select name="rol"><option value="EDITOR" ${r === "EDITOR" ? "selected" : ""}>Editor</option><option value="LECTOR" ${r === "LECTOR" ? "selected" : ""}>Solo visualizar</option></select>`;
   const reg = (c) => (c.registrado ? "se registró el " + fecha(String(c.registrado).slice(0, 10)) : "");
   caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Usuarios</h2>
-      <p class="nota">Quien se registra en la web con un correo @antel.com.uy o @mail.antel.com.uy aparece acá. Aprobala: por defecto entra como <b>Solo visualizar</b> (ve todas las obras, sin D.O.); si es director de obra, elegí «Con obras» y cuál.</p></div>
+      <p class="nota">Quien se registra en la web con un correo @antel.com.uy o @mail.antel.com.uy aparece acá. Aprobala: por defecto entra como <b>Solo visualizar</b> (ve todas las obras, sin D.O.); si es director de obra, elegí «Con obras» y cuál.
+        El <b>sector</b> dice dónde edita: Seguimiento de obras o Mantenimiento; el otro lo ve sin poder cambiar nada. El <b>jefe de oficina</b> edita en los dos.</p></div>
     <div class="ficha-bloque">
       <h2>Esperando habilitación <span class="cuenta">${pend.length || ""}</span></h2>
       ${pend.length ? pend.map((c) => `<form class="form cuenta-form" data-id="${esc(c.user_id)}">
           <p class="cuenta-mail"><b>${esc(c.email)}</b>${c.correo_confirmado === false ? ' <span class="etiqueta etiqueta-aviso" title="Todavía no escribió el código que le llegó al correo: puede no ser el dueño de ese correo">correo sin confirmar</span>' : ""}<br><small>${esc(c.nombre_cuenta || "")} ${reg(c)}</small></p>
           <label>Nombre<input name="nombre" value="${esc(c.nombre_cuenta || "")}" required></label>
+          ${sectorSel(null)}
           <div class="dos"><label>Permiso${rolSel("LECTOR")}</label>
-          <label>Tipo de usuario${tipoSel(false)}</label></div>
+          <label class="campo-tipo">Tipo de usuario${tipoSel(false)}</label></div>
           ${doSel("", false)}
           <div class="acciones"><button class="boton boton-primario" type="submit">Aprobar</button>
           <button class="boton boton-peligro" type="button" data-eliminar>Eliminar pedido</button></div>
@@ -3302,9 +3490,10 @@ async function abrirAdmin() {
       ${con.map((c) => `<form class="form cuenta-form" data-id="${esc(c.user_id)}">
           <p class="cuenta-mail"><b>${esc(c.nombre)}</b>${c.admin ? ' <span class="etiqueta">administrador</span>' : ""}<br><small>${esc(c.email)} · ${tipoTexto(c)}</small></p>
           <label>Nombre<input name="nombre" value="${esc(c.nombre)}" maxlength="60" required autocomplete="off"></label>
+          ${sectorSel(c)}
           <div class="dos"><label>Permiso${rolSel(c.rol)}</label>
-          <label>Tipo de usuario${tipoSel(c.con_obras ?? !!c.iniciales_do)}</label></div>
-          ${doSel(c.iniciales_do || "", c.con_obras ?? !!c.iniciales_do)}
+          <label class="campo-tipo" ${c.sector === "mantenimiento" ? "hidden" : ""}>Tipo de usuario${tipoSel(c.con_obras ?? !!c.iniciales_do)}</label></div>
+          ${doSel(c.iniciales_do || "", c.sector !== "mantenimiento" && (c.con_obras ?? !!c.iniciales_do))}
           <div class="acciones"><button class="boton" type="submit">Guardar cambios</button>
           ${c.user_id === S.perfil.user_id ? "" : `<button class="boton boton-peligro" type="button" data-quitar>Quitar acceso</button>
           ${c.admin ? "" : `<button class="boton boton-peligro" type="button" data-eliminar>Eliminar cuenta</button>`}`}</div>
@@ -3312,24 +3501,33 @@ async function abrirAdmin() {
     </div>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   caja.querySelectorAll(".cuenta-form").forEach((f) => {
-    const campoDO = f.querySelector(".campo-do");
-    f.tipo.onchange = () => (campoDO.hidden = f.tipo.value !== "obras");
+    const campoDO = f.querySelector(".campo-do"), campoTipo = f.querySelector(".campo-tipo");
+    // los de mantenimiento no son directores de obra: no se elige tipo ni D.O.
+    const verTipo = () => {
+      const obras = f.sector.value === "obras";
+      campoTipo.hidden = !obras;
+      campoDO.hidden = !obras || f.tipo.value !== "obras";
+    };
+    f.tipo.onchange = verTipo;
+    f.sector.onchange = verTipo;
+    verTipo();
     f.ini.onchange = () => { f.ini_otro.hidden = f.ini.value !== "__otro"; if (!f.ini_otro.hidden) f.ini_otro.focus(); };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
-      const con = f.tipo.value === "obras";
+      const con = f.sector.value === "obras" && f.tipo.value === "obras";
       const ini = !con ? "" : f.ini.value === "__otro" ? f.ini_otro.value.trim() : f.ini.value;
       if (con && f.ini.value === "__otro" && !ini) { f.ini_otro.focus(); return aviso("Escribí las iniciales del director de obra.", true); }
       f.querySelectorAll("button").forEach((b) => (b.disabled = true));
       try {
         const r = await S.api.adminHabilitar(f.dataset.id, f.nombre.value.trim(), f.rol.value, ini, con);
+        await S.api.adminSector(f.dataset.id, f.sector.value, f.jefe.checked);
         aviso(f.closest(".ficha-bloque").querySelector("h2").textContent.startsWith("Esperando") ? `${f.nombre.value} aprobado` : "Cambios guardados");
         if (r?.sinTipo) aviso("Se guardó el permiso, pero para el tipo de usuario falta correr sql/parte14_tipo_usuario.sql en Neon.", true);
         if (f.dataset.id === S.perfil.user_id) {
           S.perfil = await S.api.perfil();
           $("#nombre-usuario").textContent = S.perfil.nombre;
           if (!conObras() || !S.perfil.iniciales_do) S.f.mias = false;
-          guardarDatos(); pintar(); pintarAjustes();
+          ponerModo(); guardarDatos(); pintar(); pintarAjustes();
         }
         abrirAdmin();
       } catch (e) { aviso(e.message, true); f.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
@@ -3933,7 +4131,7 @@ function aplicarUI() {
   raiz.setProperty("--hoja", UI.alto + "px");
   app.classList.toggle("plegado", UI.plegado);
   if (!TITULOS_PANEL[UI.modo]) UI.modo = "capas";
-  $("#titulo-panel").textContent = TITULOS_PANEL[UI.modo];
+  $("#titulo-panel").textContent = UI.modo === "capas" && S.modo === "mant" ? "Capas de mantenimiento" : TITULOS_PANEL[UI.modo];
   document.querySelectorAll("[data-panel]").forEach((d) => (d.hidden = d.dataset.panel !== UI.modo));
   document.querySelectorAll(".ctrl-paneles a").forEach((a) => {
     const on = !UI.plegado && a.dataset.modo === UI.modo;
@@ -6080,7 +6278,7 @@ function nuevaMedicion(o, tipo, perfil, anterior) {
     datos = { ...datos, ...a, instrumento: anterior.datos.instrumento || "", empresa: anterior.datos.empresa || "",
       representante: anterior.datos.representante || "", responsable: anterior.datos.responsable || "" };
   }
-  return { id: nuevoId(), estructura_id: o.id, tipo, fecha: hoy(), nueva: true, datos };
+  return { id: nuevoId(), estructura_id: o.id, tipo, fecha: hoy(), nueva: true, datos, origen: MD.origen || "obra" };
 }
 // cambiar el perfil de una medición: se reemplazan los datos del modelo y se conservan las lecturas por posición
 function aplicarPerfil(m, perfil, o) {
@@ -6299,6 +6497,7 @@ function cerrarMedicion() {
   $("#medicion").hidden = true;
   document.body.classList.remove("con-medicion");
   MD.revisarHerramientas?.();
+  if (S.modo === "mant" && S.api && navigator.onLine) refrescarMant();   // la próxima medición pudo cambiar
 }
 const barraMed = (titulo, volver, extra = "") => `<header class="med-barra"><button class="boton boton-chico" type="button" data-volver>‹ ${volver}</button>
   <h2>${titulo}</h2>${extra}</header>`;
@@ -6307,6 +6506,7 @@ const barraMed = (titulo, volver, extra = "") => `<header class="med-barra"><but
 async function abrirMediciones(o, tipo) {
   const p = pantallaMedicion();
   MD.o = o; MD.tipo = tipo;
+  MD.origen = S.modo === "mant" ? "mantenimiento" : "obra";   // las nuevas son del sector en que se está
   cargarPerfiles();
   const def = MED_TIPO[tipo];
   p.innerHTML = `${barraMed(`${esc(def.titulo)} · ${esc(o.codigo)}`, "Volver", `<button class="boton boton-chico" type="button" id="med-perfiles">Perfiles</button>`)}
@@ -6342,14 +6542,14 @@ async function abrirMediciones(o, tipo) {
   ul.innerHTML = (aviso_ ? `<li class="nota">${esc(aviso_)}</li>` : "") + (MD.lista.length ? MD.lista.map((m) => {
     const r = m.resultado || resumenMedicion(m, calcularMedicion(m));
     const est = r.cumple == null ? `<span class="med-chip">incompleta</span>` : r.cumple ? `<span class="med-chip si">Cumple</span>` : `<span class="med-chip no">No cumple</span>`;
-    return `<li><button type="button" data-abrir="${esc(m.id)}" ${editor() ? 'title="Mantené apretado (o clic derecho) para eliminarla"' : ""}>
-        <span><b>${fecha(String(m.fecha).slice(0, 10))}</b> ${est}${m.borrador && !m.creado ? ` <span class="sin-subir">borrador</span>` : m.pendiente ? ` <span class="sin-subir">sin subir</span>` : ""}</span>
+    return `<li><button type="button" data-abrir="${esc(m.id)}" ${puedeMedicion(m) ? 'title="Mantené apretado (o clic derecho) para eliminarla"' : ""}>
+        <span><b>${fecha(String(m.fecha).slice(0, 10))}</b> ${est} <span class="med-origen${(m.origen || "obra") === "mantenimiento" ? " mant" : ""}">${(m.origen || "obra") === "mantenimiento" ? "Mantenimiento" : "Obra"}</span>${m.borrador && !m.creado ? ` <span class="sin-subir">borrador</span>` : m.pendiente ? ` <span class="sin-subir">sin subir</span>` : ""}</span>
         <small>${esc(textoResumen(m, r))}${m.datos?.perfil_nombre ? ` · ${esc(m.datos.perfil_nombre)}` : ""}${m.autor ? ` · ${esc(m.autor)}` : ""}</small></button>
 </li>`;
   }).join("") : `<li class="nota">Todavía no hay mediciones de esta estructura.${editor() ? " Tocá «Nueva medición» para cargar la primera." : ""}</li>`);
   ul.querySelectorAll("[data-abrir]").forEach((b) => (b.onclick = () => editarMedicion(structuredClone(MD.lista.find((m) => m.id === b.dataset.abrir)))));
   // eliminar: manteniendo apretada la medición (o con clic derecho) aparece la opción
-  if (editor()) ul.querySelectorAll("[data-abrir]").forEach((b) => mantenerParaMenu(b, () => [["Eliminar medición", async () => {
+  ul.querySelectorAll("[data-abrir]").forEach((b) => puedeMedicion(MD.lista.find((x) => x.id === b.dataset.abrir)) && mantenerParaMenu(b, () => [["Eliminar medición", async () => {
     const m = MD.lista.find((x) => x.id === b.dataset.abrir);
     if (await borrarMedicion(m)) abrirMediciones(o, tipo);
   }, true]]));
@@ -6391,7 +6591,7 @@ function enfocarFilaNueva(p, clave) {
 function pintarMedicion() {
   const p = pantallaMedicion(), m = MD.m, o = MD.o, d = m.datos;
   const r = calcularMedicion(m);
-  const puede = editor();
+  const puede = puedeMedicion(m);
   const pest = pestanasDe(m), k = MD.pestana;
   const vista = `med:${m.id}:${k}`, y = guardarScroll(p, vista);
   const cuerpo = k === "datos" ? datosHtml(m, puede)
@@ -6915,7 +7115,7 @@ async function guardarMedicionActual() {
   const m = MD.m, r = calcularMedicion(m);
   const b = $("#med-guardar");
   b.disabled = true;
-  const fila = { id: m.id, estructura_id: m.estructura_id, tipo: m.tipo, fecha: m.fecha || hoy(), datos: m.datos, resultado: resumenMedicion(m, r) };
+  const fila = { id: m.id, estructura_id: m.estructura_id, tipo: m.tipo, fecha: m.fecha || hoy(), datos: m.datos, resultado: resumenMedicion(m, r), origen: m.origen || "obra" };
   try {
     await S.api.guardarMedicion(fila);
     quitarBorrador(m.id);
@@ -6931,7 +7131,7 @@ async function abrirPerfiles(tipoEst, volver) {
   const p = pantallaMedicion();
   p.innerHTML = `${barraMed("Perfiles de modelos", "Volver")}
     <div class="med-cuerpo"><p class="nota">Cada perfil es un modelo de estructura (marca y altura) con los datos de su planilla. Al cargar una medición se elige el perfil y después se ajustan los datos del sitio.</p>
-      ${editor() ? `<div class="dos"><button class="boton boton-primario" type="button" data-nuevo="monopolo">+ Perfil de monopolo</button><button class="boton boton-primario" type="button" data-nuevo="mastil">+ Perfil de mástil</button></div>` : ""}
+      ${editorObra() || editorMant() ? `<div class="dos"><button class="boton boton-primario" type="button" data-nuevo="monopolo">+ Perfil de monopolo</button><button class="boton boton-primario" type="button" data-nuevo="mastil">+ Perfil de mástil</button></div>` : ""}
       <ul class="med-lista" id="perfiles-lista"><li class="nota">Cargando…</li></ul></div>`;
   p.querySelector("[data-volver]").onclick = volver;
   const perfiles = await cargarPerfiles(true);
@@ -6960,7 +7160,7 @@ function perfilDesdeMedicion(m) {
   return p;
 }
 function editarPerfil(pf, volver) {
-  const p = pantallaMedicion(), d = pf.datos, puede = editor(), dis = puede ? "" : "disabled";
+  const p = pantallaMedicion(), d = pf.datos, puede = editorObra() || editorMant(), dis = puede ? "" : "disabled";
   const vista = `perfil:${pf.id}`, y = guardarScroll(p, vista);
   const campo = (k, t, extra = "") => `<label>${t}<input data-pd="${k}" value="${esc(d[k] ?? "")}" ${dis} ${extra}></label>`;
   p.innerHTML = `${barraMed(pf.nuevo ? "Perfil nuevo" : esc(pf.nombre), "Perfiles", puede ? `<button class="boton boton-primario boton-chico" type="button" id="pf-guardar">Guardar</button>` : "")}

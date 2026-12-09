@@ -783,3 +783,37 @@ body.con-medicion { overflow: hidden; }
 .cand-chip { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border: 1px solid var(--linea-suave); border-radius: 999px; background: none; color: var(--tinta-suave); font: inherit; font-size: 12.5px; cursor: pointer; }
 .cand-chip.activo { border-color: var(--acento); color: var(--tinta); background: var(--acento-claro); }
 .cand-chip .falta, .cand-general .falta { color: var(--error); }
+
+/* ---------- Seguimiento de obras / Mantenimiento: dos títulos en la barra; el activo es el título, el otro se toca para cambiar */
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.modos { display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+.modo { border: 0; background: none; padding: 6px 8px 5px; margin: 0; cursor: pointer; white-space: nowrap;
+  font: 500 15px/1 var(--cond); color: var(--tinta-suave); border-bottom: 2px solid transparent; border-radius: 4px 4px 0 0; }
+.modo:first-child { padding-left: 0; }
+.modo:hover { color: var(--tinta); }
+.modo[aria-pressed="true"] { font-size: 20px; font-weight: 700; color: var(--tinta); border-bottom-color: var(--acento); cursor: default; }
+.modo .m-oici { font-weight: 500; color: var(--tinta-suave); }
+.modo[aria-pressed="false"] .m-oici { display: none; }
+.modo + .modo { position: relative; margin-left: 10px; }
+.modo + .modo::before { content: ""; position: absolute; left: -7px; top: 50%; height: 16px; margin-top: -8px; border-left: 1px solid var(--linea); }
+.m-corto { display: none; }
+@media (max-width: 1100px) { .modo[aria-pressed="false"] .m-largo { display: none; } .modo[aria-pressed="false"] .m-corto { display: inline; } }
+@media (max-width: 760px) {
+  .modo .m-largo, .modo .m-oici { display: none; }
+  .modo .m-corto { display: inline; }
+  .modo { font-size: 13px; padding: 6px 4px 5px; }
+  .modo[aria-pressed="true"] { font-size: 16px; }
+  .modo + .modo { margin-left: 6px; }
+  .modo + .modo::before { left: -4px; }
+}
+
+/* ficha de mantenimiento */
+.fecha-rd { background: var(--campo); border: 1px solid var(--linea); border-radius: 5px; padding: 3px 6px; color-scheme: dark; }
+.med-origen { display: inline-block; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 3px; vertical-align: 1px;
+  background: #3a3a3a; color: var(--tinta-suave); }
+.med-origen.mant { background: var(--acento-claro); color: var(--acento); }
+.barra.compacta .modo[aria-pressed="false"] { display: none; }
+.barra.compacta .modo[aria-pressed="true"] { cursor: pointer; }
+.barra.compacta .modo[aria-pressed="true"]::after { content: "⇄"; margin-left: 5px; font-size: .8em; font-weight: 500; color: var(--acento); }
+.barra { min-width: 0; overflow: hidden; }
+.jefe-check { align-self: end; margin-bottom: 10px !important; }

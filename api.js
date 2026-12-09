@@ -217,12 +217,29 @@ async function crearNeon() {
       return data || [];
     },
     async guardarMedicion(m) {
+      // el origen solo se manda en las de mantenimiento: así las de obra siguen andando aunque falte sql/parte45
       const { error } = await neon.rpc("guardar_medicion", { p_id: m.id, p_estructura: m.estructura_id, p_tipo: m.tipo,
-        p_fecha: m.fecha || null, p_datos: m.datos, p_resultado: m.resultado || null });
+        p_fecha: m.fecha || null, p_datos: m.datos, p_resultado: m.resultado || null,
+        ...(m.origen === "mantenimiento" ? { p_origen: "mantenimiento" } : {}) });
       if (error) throw new Error(/guardar_medicion|schema cache|could not find/i.test(error.message)
         ? "Falta preparar la base para las mediciones: corré sql/parte25_mediciones.sql en Neon y tocá Refresh schema cache." : "Guardar medición: " + error.message);
     },
     async borrarMedicion(id) { chequear(await neon.rpc("borrar_medicion", { p_id: id }), "Borrar medición"); },
+    // Mantenimiento: estructuras con recepción definitiva (sql/parte45_mantenimiento.sql)
+    async mantenimiento() {
+      const { data, error } = await neon.rpc("mantenimiento_estructuras");
+      if (error) throw new Error(/mantenimiento_estructuras|schema cache|could not find/i.test(error.message)
+        ? "FALTA_MANTENIMIENTO" : "Mantenimiento: " + error.message);
+      return data || [];
+    },
+    async mantFechaRD(estructuraId, fecha) {
+      chequear(await neon.rpc("mant_fecha_rd", { p_estructura: estructuraId, p_fecha: fecha || null }), "Fecha de recepción definitiva");
+    },
+    async adminSector(user_id, sector, jefe) {
+      const { error } = await neon.rpc("admin_sector", { p_user_id: user_id, p_sector: sector, p_jefe: !!jefe });
+      if (error) throw new Error(/admin_sector|schema cache|could not find/i.test(error.message)
+        ? "Se guardó el resto, pero para el sector y el jefe falta correr sql/parte45_mantenimiento.sql en Neon." : error.message);
+    },
     // Perfiles de modelos (sql/parte26_perfiles.sql)
     async perfiles() {
       const { data, error } = await neon.rpc("perfiles_lista");
@@ -331,8 +348,14 @@ function crearDemo() {
     E(7, "R6E", "FIN", 5, -33.2, -54.9, fin(600)),
     E(8, "CO1", "FIN", 5, -34.4, -57.8, fin(200)),
     E(9, "ATT", "FIN", 5, -34.9, -56.05, fin(800)),
-    E(10, "MRJ", "FIN", 6, -34.7, -55.95, { ...fin(900), recepcion: "RD" }),
+    E(10, "MRJ", "FIN", 6, -34.7, -55.95, { ...fin(900), recepcion: "RD", nombre: "Marindia" }),
+    E(11, "TBO", "FIN", 6, -31.72, -55.98, { ...fin(1500), recepcion: "RD", nombre: "Tacuarembó Norte" }),
+    E(12, "SCL", "FIN", 6, -33.5, -56.9, { ...fin(1100), recepcion: "RD", nombre: "Sarandí del Yí" }),
+    E(13, "RVA", "FIN", 6, -30.9, -55.53, { ...fin(1300), recepcion: "RD", nombre: "Rivera Centro" }),
+    E(14, "PDE", "FIN", 6, -34.95, -54.95, { ...fin(1000), recepcion: "RD", nombre: "Punta del Este" }),
   ];
+  // fecha de la recepción definitiva de las de mantenimiento (MRJ sin fecha cargada)
+  const rdDemo = { 11: dia(-1400), 12: dia(-640), 13: dia(-900), 14: dia(-300) };
   const obr = [
     { id: 1, codigo: "SALA-12", estado: "PROY", etapa: 1, sala: "Sala Norte", localidad: "Rivera", departamento: "Rivera",
       licitacion: "L-22", tarea: "Ampliación", descripcion: "COSITIO", director_obra: "G.S.", planos: null,
@@ -372,7 +395,11 @@ function crearDemo() {
     { id: 4, tx: 100, cuando: hace(1500), usuario: "Ana", usuario_id: "u-ana", tipo: "cuaderno", objeto_id: 9, codigo: "GDA", detalle: "Visita: falta la puesta a tierra", padre_tipo: "estructura", padre_id: 3, op: "INSERT",
       antes: null, despues: { tipo: "VISITA", texto: "Visita: falta la puesta a tierra" }, deshecho: true, deshecho_por: "Gonza", deshecho_cuando: hace(1400) },
   ];
-  const mediciones = [];
+  // una medición de obra y una de mantenimiento, para ver las dos en la lista
+  const medDemo = (id, eid, tipo, f, origen) => ({ id, estructura_id: eid, tipo, fecha: f, origen, autor: origen === "mantenimiento" ? "Marta (mantenimiento)" : "Gonza",
+    autor_id: origen === "mantenimiento" ? "u-marta" : "demo", datos: {}, resultado: { cumple: true }, creado: f + "T12:00:00Z" });
+  const mediciones = [medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a1", 13, "verticalidad_mastil", dia(-950), "obra"),
+    medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a2", 13, "verticalidad_mastil", dia(-60), "mantenimiento")];
   const perfilesDemo = structuredClone(PERFILES_BASE);
   let hid = 1, cid = 1;
   const hitos = [], cuaderno = [];
@@ -431,11 +458,16 @@ function crearDemo() {
     { user_id: "demo", email: "gonza@antel.com.uy", nombre_cuenta: "G.S.", registrado: dia(-10), nombre: "Gonza", rol: "EDITOR", iniciales_do: "G.S.", admin: true, habilitado: true, con_obras: true },
     { user_id: "u-otro", email: "alguien@gmail.com", nombre_cuenta: "Alguien", registrado: dia(-2), nombre: null, rol: null, iniciales_do: null, admin: false, habilitado: false, con_obras: false },
     { user_id: "u-ana", email: "ana@antel.com.uy", nombre_cuenta: "Ana", registrado: dia(-6), nombre: "Ana", rol: "LECTOR", iniciales_do: null, admin: false, habilitado: true, con_obras: false },
+    { user_id: "u-marta", email: "marta@antel.com.uy", nombre_cuenta: "Marta", registrado: dia(-20), nombre: "Marta (mantenimiento)", rol: "EDITOR", iniciales_do: null, admin: false, habilitado: true, con_obras: false, sector: "mantenimiento", jefe: false },
   ];
+  cuentas.forEach((c) => { c.sector ??= "obras"; c.jefe ??= false; });
   // ?demo=1&do=0 entra como usuario "con obras" que todavía no eligió su D.O.; &do=todas, como usuario que ve todas
   const modoDO = new URLSearchParams(location.search).get("do");
-  const yo = { user_id: "demo", nombre: "Gonza", rol: "EDITOR", admin: true,
-    con_obras: modoDO !== "todas", iniciales_do: modoDO === "0" || modoDO === "todas" ? null : "G.S." };
+  // &sector=mant entra como usuario de mantenimiento (no administrador); &jefe=1, como jefe; &rol=lector, de solo lectura
+  const q = new URLSearchParams(location.search), mant = q.get("sector") === "mant";
+  const yo = { user_id: "demo", nombre: "Gonza", rol: q.get("rol") === "lector" ? "LECTOR" : "EDITOR", admin: !mant && !q.has("jefe"),
+    con_obras: !mant && modoDO !== "todas", iniciales_do: mant || modoDO === "0" || modoDO === "todas" ? null : "G.S.",
+    sector: mant ? "mantenimiento" : "obras", jefe: q.has("jefe") };
   // en la demostración la sesión queda guardada en el navegador, como en la versión real
   let sesion = null;
   try { sesion = JSON.parse(localStorage.getItem("obras-oici-demo-sesion") || "null"); } catch (e) { /* sin almacenamiento */ }
@@ -467,6 +499,24 @@ function crearDemo() {
       if (i >= 0) mediciones[i] = { ...mediciones[i], ...fila }; else mediciones.push({ ...fila, creado: new Date().toISOString() });
     },
     async borrarMedicion(id) { await espera(); const i = mediciones.findIndex((x) => x.id === id); if (i >= 0) mediciones.splice(i, 1); },
+    async mantenimiento() {
+      await espera();
+      const sumar2 = (f) => { const d = new Date(f + "T12:00:00"); d.setFullYear(d.getFullYear() + 2); return d.toISOString().slice(0, 10); };
+      return est.filter((o) => o.recepcion === "RD").map((o) => {
+        const ms = mediciones.filter((m) => m.estructura_id === o.id), mant = ms.filter((m) => m.origen === "mantenimiento");
+        const ultima = ms.map((m) => m.fecha).sort().pop() || null, ultMant = mant.map((m) => m.fecha).sort().pop() || null;
+        const base = [rdDemo[o.id], ultMant].filter(Boolean).sort().pop();
+        return { id: o.id, codigo: o.codigo, nombre: o.nombre || null, estructura: o.estructura, licitacion: o.licitacion, anio: String(o.anio),
+          director_obra: o.director_obra, candado: o.candado || null, lat: o.lat, lon: o.lon, fecha_fin: o.fecha_fin, fecha_rd: rdDemo[o.id] || null,
+          mediciones_obra: ms.length - mant.length, mediciones_mant: mant.length, ultima_medicion: ultima, proxima_medicion: base ? sumar2(base) : null };
+      });
+    },
+    async mantFechaRD(id, f) { await espera(); if (f) rdDemo[id] = f; else delete rdDemo[id]; },
+    async adminSector(id, sector, jefe) {
+      await espera();
+      Object.assign(cuentas.find((c) => c.user_id === id), { sector, jefe: !!jefe });
+      if (id === "demo") Object.assign(yo, { sector, jefe: !!jefe });
+    },
     async perfiles() { await espera(); return structuredClone(perfilesDemo); },
     async guardarPerfil(p) {
       await espera();
