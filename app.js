@@ -648,6 +648,7 @@ async function iniciar() {
     S.relevFalta = guardado.relevFalta;
     S.datosDe = guardado.cuando;
     mostrarApp();
+    aplicarCandados(normalizarCandados(leerJSON(CLAVE_CANDADOS))); // los colores guardados, hasta que lleguen los de la base
     pintar();
     await actualizar();
     return;
@@ -827,7 +828,7 @@ async function entrarApp() {
   if (g && g.email !== S.usuario?.email) borrarGuardado();
   S.verificado = true;
   mostrarApp();
-  aplicarCandados(leerJSON(CLAVE_CANDADOS));
+  aplicarCandados(normalizarCandados(leerJSON(CLAVE_CANDADOS)));
   cargarCandados().catch(() => {});
   await cargar();
 }
@@ -1194,6 +1195,7 @@ async function actualizar() {
       S.perfil = p;
       S.verificado = true;
       ponerUsuario();
+      cargarCandados().catch(() => {});
     }
     await cargar();
   } finally {
@@ -2878,6 +2880,7 @@ function prepararMapa() {
   if (S.deptosOn) S.deptos.addTo(S.mapa);
   fetch("datos/departamentos.geojson").then((r) => r.json()).then((gj) => {
     S.deptosGeo = gj;
+    refrescarCandadoAbierto();
     L.geoJSON(gj, {
       pane: "deptos", interactive: false, pointToLayer: () => null,
       style: { color: "#626262", weight: 1, fill: false },
@@ -3477,12 +3480,36 @@ function aplicarCandados(cfg) {
   CANDADOS = Object.fromEntries((cfg.colores || []).map((c) => [c.clave, { nombre: c.nombre, color: c.color, borde: bordeCandado(c.color) }]));
   CANDADO_LUGARES = cfg.lugares || [];
 }
-async function cargarCandados() {
+// la respuesta puede venir como objeto, como lista de una fila o como texto
+function normalizarCandados(d) {
+  if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { return null; } }
+  if (Array.isArray(d)) d = d[0];
+  if (d && !d.colores && d.candados) d = normalizarCandados(d.candados);
+  return d && Array.isArray(d.colores) ? d : null;
+}
+async function cargarCandados(intento = 0) {
   let cfg = null;
-  try { cfg = await S.api.candados(); if (cfg) escribirJSON(CLAVE_CANDADOS, cfg); }
-  catch (e) { cfg = leerJSON(CLAVE_CANDADOS); }
+  try {
+    cfg = normalizarCandados(await S.api.candados());
+    if (cfg) escribirJSON(CLAVE_CANDADOS, cfg);
+  } catch (e) {
+    cfg = normalizarCandados(leerJSON(CLAVE_CANDADOS));
+    // la base puede tardar en despertar: se reintenta; si sigue fallando, se avisa
+    if (intento < 2) { setTimeout(() => cargarCandados(intento + 1).catch(() => {}), 4000 * (intento + 1)); }
+    else if (!cfg) aviso("No se pudieron cargar los colores de candado: " + e.message, true, 9000);
+  }
   aplicarCandados(cfg);
+  refrescarCandadoAbierto();
   return cfg;
+}
+// si la ficha se abrió antes de que llegaran los colores o el mapa de departamentos, se actualiza sola
+let candadoAbierto = null;
+function refrescarCandadoAbierto() {
+  const ficha = $("#ficha"), b = ficha && $("#candado", ficha);
+  if (!b || !candadoAbierto) return;
+  const { tipo, o, puede } = candadoAbierto;
+  b.outerHTML = candadoHtml(tipo, o, puede);
+  enlazarCandado(ficha, tipo, o, puede);
 }
 // departamentoDe(lat, lon) está más abajo (es el mismo que usa «Punto nuevo»)
 // puntos justo en la frontera o la costa (Rivera, Chuy…) que caen apenas fuera del dibujo: el departamento más cercano
@@ -3516,6 +3543,7 @@ const puntoCandado = (clave, px = 12) => {
   return `<span class="candado-punto${c.punta ? " punta" : ""}" style="width:${px}px;height:${px}px;background:${c.color};border-color:${c.borde || "rgba(255,255,255,.35)"}"></span>`;
 };
 function candadoHtml(tipo, o, puede = editor()) {
+  candadoAbierto = { tipo, o, puede };
   const { clave, auto } = candadoDe(o);
   const nombre = CANDADOS[clave]?.nombre || "sin datos";
   return `<button type="button" class="candado" id="candado" ${puede ? "" : "disabled"}
@@ -3936,7 +3964,7 @@ async function abrirCandadosAdmin() {
   caja.innerHTML = cabeza + `<p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   let cfg;
-  try { cfg = await S.api.candados(); aplicarCandados(cfg); escribirJSON(CLAVE_CANDADOS, cfg); }
+  try { cfg = normalizarCandados(await S.api.candados()); aplicarCandados(cfg); if (cfg) escribirJSON(CLAVE_CANDADOS, cfg); refrescarCandadoAbierto(); }
   catch (e) { caja.querySelector(".nota").textContent = e.message; return; }
   const colores = cfg.colores || [], lugares = cfg.lugares || [];
   const deptos = [...new Set([...(S.deptosGeo?.features || []).map((f) => f.properties.nombre), ...lugares.map((l) => l.departamento)])]
