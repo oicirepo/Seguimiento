@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-4";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-5";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -847,7 +847,7 @@ function ponerModo() {
   $("#vista-app").classList.toggle("modo-mant", mant);
   $("#boton-nuevo").hidden = mant || !editor();
   $("#boton-poligono").hidden = mant || !editor();
-  $("#abrir-tabla").hidden = mant;
+  $("#abrir-tabla").hidden = false;
   document.title = mant ? "Mantenimiento OICI" : "Proyectos OICI";
   requestAnimationFrame(ajustarModos);
 }
@@ -1675,9 +1675,13 @@ const CAPAS_LISTA = [
   { id: "amoj", nombre: "Amojonamiento", tipo: "amojonamiento" },
   { id: "tri", nombre: "Triángulos", tipo: "triangulo" },
   { id: "padr", nombre: "Padrones", tipo: "padron" },
+  { id: "mant", nombre: "Estructuras en mantenimiento", tipo: "mant", modo: "mant" },
 ];
-// los informes en PDF y Excel son solo de estructuras y obras
-const conInformes = (tipo) => tipo === "estructura" || tipo === "obra";
+// En la Tabla se eligen las capas del modo en que se está (Proyectos o Mantenimiento)
+const capasTablaDelModo = () => CAPAS_LISTA.filter((c) => (c.modo || "obra") === S.modo);
+// los informes en PDF y Excel son de estructuras, obras y mantenimiento
+const conInformes = (tipo) => tipo === "estructura" || tipo === "obra" || tipo === "mant";
+const nombreModo = () => (S.modo === "mant" ? "Mantenimiento OICI" : "Proyectos OICI");
 const ORDEN_CAT = ["infra", "montaje", "hormigonado", "aprobado_e", "aprobado_o", "proyecto", "vencida", "r3", "r6", "plazo", "sinfecha", "sinrecep", "provisoria", "recibida", "terminada"];
 const porCodigo = (a, b) => String(a.o.codigo ?? "").localeCompare(String(b.o.codigo ?? ""), "es", { numeric: true });
 
@@ -1698,7 +1702,7 @@ function filasDeCapa(id, respetar) {
     return pasaFiltros(x.tipo, x.o) && (!x.capa || S.catOn[`${x.capa.id}:${x.cat}`] !== false);
   });
 }
-const opcionesCapas = (sel) => CAPAS_LISTA.map((c) => `<option value="${c.id}" ${c.id === sel ? "selected" : ""}>${esc(c.nombre)}</option>`).join("");
+const opcionesCapas = (sel) => capasTablaDelModo().map((c) => `<option value="${c.id}" ${c.id === sel ? "selected" : ""}>${esc(c.nombre)}</option>`).join("");
 
 // ------------------------------------------------------------ informes en PDF (A4 apaisado, las hojas que hagan falta)
 const cargarScript = (src) => new Promise((ok, no) => {
@@ -1749,6 +1753,15 @@ const diasOrden = (x) => (x.cat === "recibida" ? 2e9 : x.cat === "provisoria" ? 
 function armadoInforme(id) {
   const porEtapa = { grupo: (x) => CAT[x.cat].nombre, ordenar: (a, b) => ORDEN_CAT.indexOf(a.cat) - ORDEN_CAT.indexOf(b.cat) || porCodigo(a, b) };
   const porVencimiento = { grupo: grupoRecepcion, ordenar: (a, b) => diasOrden(a) - diasOrden(b) || porCodigo(a, b) };
+  if (id === "mant") return {
+    grupo: (x) => CAT[x.cat].nombre,
+    ordenar: (a, b) => ORDEN_MANT.indexOf(a.cat) - ORDEN_MANT.indexOf(b.cat)
+      || String(a.o.proxima_medicion || "9999").localeCompare(String(b.o.proxima_medicion || "9999")) || porCodigo(a, b),
+    cols: ["Código", "Nombre", "Estructura", "Licitación", "D.O.", "Recepción definitiva", "Inspecciones", "Última inspección", "Próxima inspección", "Días a la inspección", "Planos"],
+    fila: (o) => [o.codigo, o.nombre, o.estructura, o.licitacion, o.director_obra, fecha(o.fecha_rd && String(o.fecha_rd).slice(0, 10)),
+      String(o.mantenimientos ?? 0), fecha(o.ultimo_mantenimiento && String(o.ultimo_mantenimiento).slice(0, 10)),
+      fecha(o.proxima_medicion && String(o.proxima_medicion).slice(0, 10)), textoDias(diasAProxima(o)), { [ENLACE]: o.planos || null }],
+    anchos: { 9: { fontStyle: "bold" } } };
   if (id === "relev") return { simbolo: false, grupo: () => null, ordenar: porCodigo,
     cols: ["Código", "Descripción", "Latitud", "Longitud", "Z (m)"],
     fila: (o) => [o.codigo, o.descripcion, Number(o.lat).toFixed(6), Number(o.lon).toFixed(6), o.z == null || o.z === "" ? "—" : numero(o.z, 2)],
@@ -1793,7 +1806,7 @@ async function hacerInforme(boton, id, filas, respetar) {
       doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(30);
       doc.text(capa.nombre, 12, 14);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(90);
-      doc.text(`Proyectos OICI · ${fecha(hoy())}`, W - 12, 14, { align: "right" });
+      doc.text(`${nombreModo()} · ${fecha(hoy())}`, W - 12, 14, { align: "right" });
       doc.text(pie, 12, 19.5);
     };
     cabeza();
@@ -1832,7 +1845,7 @@ async function hacerInforme(boton, id, filas, respetar) {
           if (d.section === "body" && enlaces[d.row.index]?.[d.column.index]) d.cell.styles.textColor = [26, 102, 190];
           // días de atraso (y su fin previsto) en rojo
           const col = cols[d.column.index];
-          for (const [cf, cd] of [["Fin previsto", "Días"], ["Fin previsto pliego", "Días x pliego"], ["Fin corregido", "Días x corregido"]]) {
+          for (const [cf, cd] of [["Fin previsto", "Días"], ["Fin previsto pliego", "Días x pliego"], ["Fin corregido", "Días x corregido"], ["Próxima inspección", "Días a la inspección"]]) {
             if (d.section === "body" && (col === cd || col === cf) && cols.includes(cd) && / de atraso$/.test(String(d.row.raw?.[cols.indexOf(cd)] ?? ""))) {
               d.cell.styles.textColor = [192, 57, 43]; d.cell.styles.fontStyle = "bold";
             }
@@ -1883,6 +1896,10 @@ const COLUMNAS_TABLA = {
   amojonamiento: [["codigo", "Código"], ["descripcion", "Descripción"], ["lat", "Latitud", "num"], ["lon", "Longitud", "num"]],
   triangulo: [["codigo", "Código"], ["area", "Área (m²)", "num"], ["vertices", "Vértices", "num"]],
   padron: [["padron", "Padrón"], ["area", "Área (m²)", "num"], ["vertices", "Vértices", "num"]],
+  mant: [["codigo", "Código"], ["nombre", "Nombre"], ["etapa_nombre", "Inspección"], ["estructura", "Estructura"], ["licitacion", "Licitación"],
+    ["anio", "Año"], ["director_obra", "D.O."], ["fecha_fin", "Fin de obra", "fecha"], ["fecha_rd", "Recepción definitiva", "fecha"],
+    ["mantenimientos", "Inspecciones hechas", "num"], ["ultimo_mantenimiento", "Última inspección", "fecha"], ["proxima_medicion", "Próxima inspección", "fecha"],
+    ["dias_insp", "Días a la inspección", "dias"], ["mediciones", "Mediciones"], ["planos", "Planos"]],
 };
 // Cada capa muestra solo lo suyo: Obra sin los datos de recepción; Recepciones sin los fines previstos
 const OCULTAS_TABLA = {
@@ -1907,6 +1924,8 @@ function valorTabla(x, k) {
   if (k === "etapa_nombre") return x.cat ? CAT[x.cat].nombre : "";
   if (k === "dias_fin") return diasAlFin(o) ?? "";
   if (k === "dias_corregido") return diasAlCorregido(o) ?? "";
+  if (k === "dias_insp") return diasAProxima(o) ?? "";
+  if (k === "mediciones") return o.mediciones_mant != null || o.mediciones_obra != null ? `${o.mediciones_mant || 0} de mant. · ${o.mediciones_obra || 0} de obra` : "";
   if (k === "hitos") return o.hitos_total ? `${o.hitos_hechos ?? 0} de ${o.hitos_total}` : "";
   if (k === "estado") return (SITUACIONES.find((s) => s[0] === o.estado) || [, o.estado ?? ""])[1];
   if (k === "area" || k === "vertices") {
@@ -1930,6 +1949,10 @@ function mostrarTabla(x, k, tipoCol) {
 
 function abrirTabla() {
   if (MED.activo) terminarMedida();
+  if (!capasTablaDelModo().some((c) => c.id === T.capa)) {
+    T.capa = S.modo === "mant" ? "mant" : "obra_e"; T.sel.clear(); T.desc = false;
+    T.orden = T.capa === "mant" ? "proxima_medicion" : columnasTabla(T.capa)[0][0];   // en Mantenimiento, lo que vence antes arriba
+  }
   $("#tabla").hidden = false;
   S.verBotonDxf?.();
   document.body.classList.add("con-tabla");
@@ -2022,7 +2045,7 @@ function pintarTabla() {
   const { xs, tipo, cols } = filasTabla();
   const ids = new Set(xs.map((x) => x.o.id));
   for (const id of [...T.sel]) if (!ids.has(id)) T.sel.delete(id);
-  const puede = editor() && conInformes(tipo);   // editar celdas y en masa
+  const puede = editor() && conInformes(tipo) && tipo !== "mant";   // editar celdas y en masa (Mantenimiento se edita en la ficha)
   const elige = true;                             // elegir filas (para ver en el mapa, editar o borrar)
   const editables = puede ? cols.filter(([k]) => columnaEditable(tipo, k)) : [];
   const admin = !!S.perfil?.admin, nSel = T.sel.size;
@@ -2039,7 +2062,7 @@ function pintarTabla() {
       <span class="t-cuenta">${xs.length} fila${xs.length === 1 ? "" : "s"}${T.sel.size ? ` · ${T.sel.size} elegida${T.sel.size === 1 ? "" : "s"}` : ""}</span>
       ${!conInformes(tipo) ? "" : `<button class="boton boton-chico" type="button" id="t-pdf" title="PDF A4 de las filas de la tabla, listo para imprimir">Exportar PDF</button>
       <button class="boton boton-chico" type="button" id="t-excel">Exportar Excel</button>
-      <button class="boton boton-chico" type="button" id="t-cuadernos" title="Documento Word con el cuaderno de obra de las filas de la tabla">Exportar cuadernos</button>`}
+      <button class="boton boton-chico" type="button" id="t-cuadernos" title="Documento Word con el cuaderno de ${tipo === "mant" ? "mantenimiento" : "obra"} de las filas de la tabla">Exportar cuadernos</button>`}
       ${puede ? `<button class="boton boton-chico" type="button" id="t-importar" title="Subir un Excel exportado desde acá, con datos cambiados">Importar Excel</button>
         <input type="file" id="t-archivo" accept=".xlsx,.xls" hidden>` : ""}
       ${document.body.classList.contains("tabla-lado")
@@ -2056,7 +2079,7 @@ function pintarTabla() {
       <button class="boton boton-chico" type="button" id="t-ver">Ver en el mapa</button>
       <button class="boton boton-chico" type="button" id="t-limpiar">Limpiar selección</button>
       <span class="t-progreso" id="t-progreso"></span>
-      ${editor() ? `<button class="boton boton-peligro boton-chico" type="button" id="t-borrar">${admin ? "Eliminar" : "Pedir eliminar"} ${nSel === 1 ? "fila" : "filas"}</button>` : ""}
+      ${editor() && tipo !== "mant" ? `<button class="boton boton-peligro boton-chico" type="button" id="t-borrar">${admin ? "Eliminar" : "Pedir eliminar"} ${nSel === 1 ? "fila" : "filas"}</button>` : ""}
     </form>` : ""}
     <div class="tabla-scroll">
       <table class="tabla-datos">
@@ -2077,7 +2100,7 @@ function pintarTabla() {
       ${xs.length ? "" : `<p class="nota" style="padding:16px">No hay filas${T.texto ? " con esa búsqueda" : ""}.</p>`}
     </div>
     <p class="tabla-ayuda nota">${puede ? "Doble clic en una celda con fondo claro para editarla. Doble clic en el código abre la ficha. Elegí filas para cambiar un campo en todas juntas, verlas en el mapa o eliminarlas."
-      : editor() ? "Doble clic en una fila abre la ficha. Elegí filas para verlas en el mapa o eliminarlas." : "Doble clic en una fila abre la ficha. Elegí filas para verlas en el mapa."}</p>`;
+      : editor() && tipo !== "mant" ? "Doble clic en una fila abre la ficha. Elegí filas para verlas en el mapa o eliminarlas." : "Doble clic en una fila abre la ficha. Elegí filas para verlas en el mapa."}</p>`;
 
   const sc = caja.querySelector(".tabla-scroll");
   sc.scrollTop = pos[0]; sc.scrollLeft = pos[1];
@@ -2104,6 +2127,7 @@ function pintarTabla() {
   if ($("#t-excel")) $("#t-excel").onclick = (ev) => exportarExcel(T.capa, xs, ev.currentTarget);
   if ($("#t-cuadernos")) $("#t-cuadernos").onclick = (ev) => {
     const tipo = CAPAS_LISTA.find((c) => c.id === T.capa).tipo;
+    if (tipo === "mant") return exportarCuadernos(ev.currentTarget, { estructura: new Set(xs.map((x) => x.o.id)) }, null, "mantenimiento");
     exportarCuadernos(ev.currentTarget, { [tipo]: new Set(xs.map((x) => x.o.id)) });
   };
   if ($("#t-pdf")) $("#t-pdf").onclick = (ev) => hacerInforme(ev.currentTarget, T.capa, xs, T.respetar || !!T.texto);
@@ -2318,6 +2342,15 @@ function columnasExcel(tipo, capaId) {
   return columnasExcelTodas(tipo).filter((c) => !fuera.includes(c[0]));
 }
 function columnasExcelTodas(tipo) {
+  if (tipo === "mant") {
+    const f = (v) => (v ? new Date(String(v).slice(0, 10) + "T12:00:00") : null);
+    return [["ID", (x) => x.o.id], ["Código", (x) => x.o.codigo], ["Nombre", (x) => x.o.nombre ?? null], ["Inspección", (x) => CAT[x.cat].nombre],
+      ["Estructura", (x) => x.o.estructura ?? null], ["Licitación", (x) => x.o.licitacion ?? null], ["Año", (x) => (x.o.anio ? Number(x.o.anio) || x.o.anio : null)],
+      ["D.O.", (x) => x.o.director_obra ?? null], ["Fin de obra", (x) => f(x.o.fecha_fin)], ["Recepción definitiva", (x) => f(x.o.fecha_rd)],
+      ["Inspecciones hechas", (x) => x.o.mantenimientos ?? 0], ["Última inspección", (x) => f(x.o.ultimo_mantenimiento)],
+      ["Próxima inspección", (x) => f(x.o.proxima_medicion)], ["Días a la inspección", (x) => diasAProxima(x.o)],
+      ["Mediciones", (x) => `${x.o.mediciones_mant || 0} de mantenimiento · ${x.o.mediciones_obra || 0} de obra`]];
+  }
   if (tipo === "relevamiento") return [
     ["ID", (x) => x.o.id], ["Código", (x) => x.o.codigo], ["Descripción", (x) => x.o.descripcion],
     ["Latitud", (x) => Number(x.o.lat)], ["Longitud", (x) => Number(x.o.lon)], ["Z (m)", (x) => (x.o.z == null || x.o.z === "" ? null : Number(x.o.z))]];
@@ -2426,10 +2459,11 @@ async function exportarExcel(id, filasTabla, boton) {
     const C = 3; // fila de los títulos de columna (0 = título de la hoja)
     const colS = cols.findIndex((c) => c[0] === "Situación");
     // columnas de días calculadas en el Excel → su columna de fecha
-    const PARES_DIAS = { [ETQ_DIAS(capa.tipo)]: [ETQ_FIN(capa.tipo), diasAlFin], "Días x corregido": ["Fin corregido", diasAlCorregido] };
+    const PARES_DIAS = capa.tipo === "mant" ? { "Días a la inspección": ["Próxima inspección", diasAProxima] }
+      : { [ETQ_DIAS(capa.tipo)]: [ETQ_FIN(capa.tipo), diasAlFin], "Días x corregido": ["Fin corregido", diasAlCorregido] };
     const colP = cols.findIndex((c) => c[0] === ETQ_FIN(capa.tipo)), colC = cols.findIndex((c) => c[0] === "Fin corregido");
     const filas = [
-      [capa.nombre], [`Proyectos OICI · exportado el ${fecha(hoy())} · ${xs.length} en total`], [],
+      [capa.nombre], [`${nombreModo()} · exportado el ${fecha(hoy())} · ${xs.length} en total`], [],
       cols.map((c) => c[0]), ...xs.map((x) => cols.map((c) => c[1](x) ?? null))];
     const hoja = XLSX.utils.aoa_to_sheet(filas, { cellDates: true, dateNF: "dd/mm/yyyy" });
     const ref = (r, c) => XLSX.utils.encode_cell({ r, c });
@@ -2445,7 +2479,7 @@ async function exportarExcel(id, filasTabla, boton) {
         if (titulo === "Código") st.font.bold = true;
         // Etapa y Fin previsto atrasado: el color lo ponen reglas de formato condicional (ver reglasExcel),
         // así cambia solo si se escribe otra etapa u otra fecha en el Excel
-        if (titulo === "Etapa") st.font.bold = true;
+        if (titulo === "Etapa" || titulo === "Inspección") st.font.bold = true;
         const par = PARES_DIAS[titulo], colF = par ? cols.findIndex((c2) => c2[0] === par[0]) : -1;
         if (par && colF >= 0) {
           // calculado en el Excel: se actualiza solo cada día y si se cambia la fecha o la situación
@@ -2468,12 +2502,12 @@ async function exportarExcel(id, filasTabla, boton) {
       });
     });
     hoja["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length - 1, c: cols.length - 1 } });
-    hoja["!cols"] = cols.map(([t]) => ({ wch: t === "Observaciones" ? 40 : t === "Etapa" ? 30 : t === "Código" ? 12 : t === "Días" ? 19 : Math.max(10, t.length + 2) }));
+    hoja["!cols"] = cols.map(([t]) => ({ wch: t === "Observaciones" ? 40 : t === "Etapa" || t === "Inspección" ? 30 : t === "Mediciones" ? 34 : t === "Código" ? 12 : t === "Días" || t === "Días a la inspección" ? 21 : Math.max(10, t.length + 2) }));
     hoja["!rows"] = [{ hpt: 22 }, {}, { hpt: 6 }, { hpt: 20 }];
     hoja["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: C, c: 0 }, e: { r: filas.length - 1, c: cols.length - 1 } }) };
     const editables = cols.filter((c) => c[2]).map((c) => c[0]);
     const leeme = XLSX.utils.aoa_to_sheet([
-      ["Proyectos OICI", ""],
+      [nombreModo(), ""],
       ["Capa", capa.nombre],
       ["Tipo", capa.tipo],
       ["Exportado", new Date().toLocaleString("es-UY")],
@@ -2493,7 +2527,7 @@ async function exportarExcel(id, filasTabla, boton) {
     const archivo = `${capa.nombre.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${hoy()}.xlsx`;
     const bytes = XLSX.write(libro, { bookType: "xlsx", type: "array", cellDates: true });
     const listo = reglasExcel(XLSX, bytes, {
-      etapa: cols.findIndex((c) => c[0] === "Etapa"), finPrevisto: colP, finCorregido: colC, situacion: colS,
+      etapa: cols.findIndex((c) => c[0] === "Etapa" || c[0] === "Inspección"), finPrevisto: colP, finCorregido: colC, situacion: colS,
       desde: C + 2, hasta: C + 1 + Math.max(xs.length, 1) + 300, cats: [...new Set(CAPAS.filter((c) => c.tipo === capa.tipo).flatMap((c) => c.cats))],
     });
     const url = URL.createObjectURL(new Blob([listo], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
