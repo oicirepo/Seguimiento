@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-08-3";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-1";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -6226,7 +6226,8 @@ function textoResumen(m, r) {
 // ---- borradores en el dispositivo
 const leerBorradores = () => leerJSON(CLAVE_BORRADORES) || {};
 function guardarBorrador() {
-  if (!MD.m) return;
+  // solo lo que tiene cambios sin guardar: una medición ya guardada y sin tocar no se copia como borrador
+  if (!MD.m || !(MD.m.nueva || MD.m.cambiado)) return;
   const t = leerBorradores();
   t[MD.m.id] = { ...MD.m, borrador: Date.now() };
   escribirJSON(CLAVE_BORRADORES, t);
@@ -6403,7 +6404,7 @@ function pintarMedicion() {
     <nav class="med-pestanas" role="tablist">${pest.map(([c, t]) => `<button type="button" role="tab" data-pest="${c}" aria-selected="${k === c}">${t}</button>`).join("")}</nav>
     <div class="med-cuerpo" id="med-cuerpo">${cuerpo}</div>
     <footer class="med-pie" id="med-pie">${pieHtml(m, r)}</footer>`;
-  p.querySelector("[data-volver]").onclick = () => { guardarBorrador(); abrirMediciones(o, m.tipo); };
+  p.querySelector("[data-volver]").onclick = () => { guardarBorrador(); MD.m = null; abrirMediciones(o, m.tipo); };
   p.querySelectorAll("[data-pest]").forEach((b) => (b.onclick = () => { MD.pestana = b.dataset.pest; pintarMedicion(); }));
   volverAlScroll(p, vista, y);
   $("#med-excel").onclick = (ev) => exportarMedicion(m, o, ev.currentTarget);
@@ -6834,17 +6835,17 @@ function enlazarMedicion(p, m) {
     cambio();
   }));
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
-    cambiarFilas(m, b.dataset.agregar, "agregar"); guardarBorrador(); pintarMedicion(); enfocarFilaNueva($("#medicion"), b.dataset.agregar);
+    cambiarFilas(m, b.dataset.agregar, "agregar"); m.cambiado = true; guardarBorrador(); pintarMedicion(); enfocarFilaNueva($("#medicion"), b.dataset.agregar);
   }));
   p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => {
     const [clave, i] = b.dataset.quitar.split(":");
     if (!confirm("¿Quitar esta fila? Se borran también sus lecturas.")) return;
-    cambiarFilas(m, clave, "quitar", Number(i)); guardarBorrador(); pintarMedicion();
+    cambiarFilas(m, clave, "quitar", Number(i)); m.cambiado = true; guardarBorrador(); pintarMedicion();
   }));
   $("#med-perfil")?.addEventListener("change", async (e) => {
     const perfil = (await cargarPerfiles()).find((x) => x.id === e.target.value);
     if (!perfil) return;
-    aplicarPerfil(m, perfil, MD.o); guardarBorrador(); pintarMedicion();
+    aplicarPerfil(m, perfil, MD.o); m.cambiado = true; guardarBorrador(); pintarMedicion();
     aviso(`Perfil «${perfil.nombre}» aplicado`);
   });
   $("#med-ver-perfiles")?.addEventListener("click", () => { guardarBorrador(); const vuelta = structuredClone(m); abrirPerfiles(MED_TIPO[m.tipo].estructura, () => editarMedicion(vuelta)); });
@@ -6900,6 +6901,7 @@ async function borrarMedicion(m) {
     if (m.autor || (m.creado && !sinSubir)) await S.api.borrarMedicion(m.id);
     S.pend = S.pend.filter((x) => !(x.op === "guardarMedicion" && x.args[0].id === m.id));
     guardarPend();
+    if (MD.m?.id === m.id) MD.m = null;   // si no, al cerrar se volvería a guardar como borrador
     quitarBorrador(m.id);
     aviso("Medición borrada");
     return true;
