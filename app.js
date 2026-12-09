@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-2";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-3";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -21,8 +21,8 @@ const CAT = {
   recibida:    { nombre: "Terminada, con definitiva", color: "#838383", grupo: "cerrada", terminada: true },
   terminada:   { nombre: "Terminada",               color: "#838383", grupo: "cerrada", terminada: true },
   // Mantenimiento: estructuras con recepción definitiva, según cuándo toca la próxima medición (cada 2 años)
-  m_vencida:   { nombre: "Medición vencida",          color: "#c1272d", grupo: "mant" },
-  m_pronto:    { nombre: "Medición en menos de 6 meses", color: "#f2d024", grupo: "mant" },
+  m_vencida:   { nombre: "Mantenimiento vencido",     color: "#c1272d", grupo: "mant" },
+  m_pronto:    { nombre: "Mantenimiento en menos de 6 meses", color: "#f2d024", grupo: "mant" },
   m_aldia:     { nombre: "Al día",                    color: "#2e9e44", grupo: "mant" },
   m_sinfecha:  { nombre: "Sin fecha de RD",           color: "#bdbdbd", grupo: "mant" },
 };
@@ -104,7 +104,7 @@ function categoriaTerminada(o) {
 }
 const terminadaEst = (tipo, o) => tipo === "estructura" && (o.estado === "FIN" || (o.etapa || 1) >= 5);
 
-// Mantenimiento: la próxima medición es 2 años después de la última de mantenimiento (o de la RD)
+// Mantenimiento: el próximo es 2 años después del último realizado (o de la RD)
 const diasAProxima = (o) => (o.proxima_medicion ? Math.round((new Date(String(o.proxima_medicion).slice(0, 10) + "T12:00:00") - new Date(hoy() + "T12:00:00")) / 864e5) : null);
 function categoriaMant(o) {
   const d = diasAProxima(o);
@@ -882,39 +882,80 @@ function cambiarModo(m) {
 function notaMantenimiento() {
   if (S.mantFalta) return `<p class="nota aviso-filtro">Falta preparar la base para Mantenimiento (sql/parte45_mantenimiento.sql).</p>`;
   const sin = (S.datos.mant || []).filter((o) => !o.fecha_rd).length;
-  return `<p class="nota aviso-filtro">Estructuras con recepción definitiva. La próxima medición toca 2 años después de la última de mantenimiento, o de la recepción definitiva si todavía no hay.${sin ? ` ${sin === 1 ? "Una no tiene" : `${sin} no tienen`} cargada la fecha de RD: se carga en su ficha.` : ""}</p>`;
+  return `<p class="nota aviso-filtro">Estructuras con recepción definitiva. El próximo mantenimiento toca 2 años después del último realizado, o de la recepción definitiva si todavía no hubo.${sin ? ` ${sin === 1 ? "Una no tiene" : `${sin} no tienen`} cargada la fecha de RD: se carga en su ficha.` : ""}</p>`;
 }
-// Vuelve a pedir las estructuras de mantenimiento (después de cargar una medición o la fecha de RD)
+// Vuelve a pedir las estructuras de mantenimiento (después de confirmar un mantenimiento, la RD o los planos)
 async function refrescarMant() {
   try {
     S.datos.mant = (await S.api.mantenimiento()) || [];
     S.mantFalta = false;
     guardarDatos();
-    if (S.abierta?.tipo === "mant") {
-      const o = S.datos.mant.find((x) => x.id === S.abierta.id);
-      if (o && !$("#ficha").hidden) pintarFichaMant(o);
-    }
-    pintar();
+    if (S.abierta?.tipo === "mant" && !$("#ficha").hidden) await abrirFichaMant(S.abierta.id);
+    else pintar();
   } catch (e) { if (!sinRed(e)) aviso(e.message === "FALTA_MANTENIMIENTO" ? "Falta preparar la base para Mantenimiento." : e.message, true); }
 }
 
-function abrirFichaMant(id) {
+// Ficha de mantenimiento: lo de la lista al instante; el cuaderno y los mantenimientos realizados, cuando llegan
+async function abrirFichaMant(id) {
   const o = (S.datos.mant || []).find((x) => x.id === id);
   if (!o) return aviso("Esa estructura no está en mantenimiento.", true);
+  const nueva = S.abierta?.tipo !== "mant" || S.abierta.id !== id;
   S.abierta = { tipo: "mant", id };
+  if (nueva || S.fm?.id !== id) S.fm = { id, notas: null, hechos: null };
   $("#ficha").hidden = false;
   fichaAlCostado(true);
   pintarFichaMant(o);
   pintar();
   const m = S.marcadores.get(`mant:${id}`);
-  if (m && window.innerWidth > 760) S.mapa.panTo(m.getLatLng());
+  if (nueva && m && window.innerWidth > 760) S.mapa.panTo(m.getLatLng());
+  try {
+    const [notas, hechos] = await conTiempo(Promise.all([
+      S.api.cuaderno("estructura", id),
+      S.api.mantenimientos(id).catch((e) => { if (e.message === "FALTA_PARTE46") return "falta"; throw e; })]), 20000);
+    if (S.abierta?.tipo !== "mant" || S.abierta.id !== id) return;
+    S.fm = { id, notas: (notas || []).filter((n) => n.origen === "mantenimiento"), hechos };
+    const viva = (S.datos.mant || []).find((x) => x.id === id) || o;
+    const alto = $("#ficha").scrollTop, borrador = $("#form-nota textarea")?.value;
+    pintarFichaMant(viva);
+    if (borrador) $("#form-nota textarea").value = borrador;
+    $("#ficha").scrollTop = alto;
+  } catch (e) { if (!sinRed(e)) aviso(e.message, true); }
 }
+
 function pintarFichaMant(o) {
   const cat = categoriaMant(o), c = CAT[cat], d = diasAProxima(o);
-  const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencida hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
-  const puedeRD = editorMant() || editorObra();
+  const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencido hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
+  const puedeMant = editorMant(), puedeDatos = editorMant() || editorObra();
+  const { notas, hechos } = S.fm?.id === o.id ? S.fm : { notas: null, hechos: null };
+  const f10 = (v) => (v ? String(v).slice(0, 10) : "");
+  // hitos de mantenimiento: la RD, los realizados (los 3 últimos a la vista) y el próximo (calculado, no se guarda)
+  const lista = Array.isArray(hechos) ? hechos : [];
+  const n = lista.length, visibles = S.fm?.todos ? lista : lista.slice(0, 3);
+  const realizado = (h, k) => `<div class="hito hecho mant-hecho" data-mant="${h.id}">
+      <input type="checkbox" checked disabled aria-label="Mantenimiento ${k} realizado">
+      <span class="nom">Mantenimiento ${k}${h.autor ? ` <small>· ${esc(h.autor)}</small>` : ""}</span>
+      <span class="fecha-hecho">${fecha(f10(h.fecha))}</span></div>`;
+  const toca = cat === "m_vencida" || cat === "m_pronto";
+  const proximo = !o.proxima_medicion ? ""
+    : toca ? `<div class="hito mant-proximo${cat === "m_vencida" ? " vencido" : ""}" id="mant-proximo">
+        <input type="checkbox" ${puedeMant ? "" : "disabled"} aria-label="Confirmar mantenimiento ${n + 1}">
+        <span class="nom">Mantenimiento ${n + 1}</span>
+        <span class="pend">${cat === "m_vencida" ? "vencido" : "previsto"} ${fecha(f10(o.proxima_medicion))}</span></div>`
+    : `<p class="nota mant-siguiente">Próximo mantenimiento: <b>${fecha(f10(o.proxima_medicion))}</b>. Aparece para confirmar 6 meses antes.</p>`;
+  const hitos = hechos === "falta" ? `<p class="nota">Para confirmar mantenimientos falta preparar la base (sql/parte46_mantenimiento_hitos.sql).</p>`
+    : `<div class="hito${o.fecha_rd ? " hecho" : ""}">
+        <input type="checkbox" ${o.fecha_rd ? "checked" : ""} disabled aria-label="Recepción definitiva">
+        <span class="nom">Recepción definitiva</span>
+        ${puedeDatos ? `<input type="date" id="fecha-rd" value="${esc(f10(o.fecha_rd))}" aria-label="Fecha de recepción definitiva">`
+          : `<span class="${o.fecha_rd ? "fecha-hecho" : "pend"}">${o.fecha_rd ? fecha(f10(o.fecha_rd)) : "sin fecha"}</span>`}</div>
+      ${hechos == null ? `<p class="nota">Cargando los mantenimientos…</p>` : [...visibles].reverse().map((h) => realizado(h, n - lista.indexOf(h))).join("")}
+      ${n > visibles.length ? `<button type="button" class="enlace" id="mant-todos">Ver los ${n - visibles.length} anteriores</button>` : ""}
+      ${hechos == null ? "" : proximo}`;
+  const planosFila = `<dt>Planos</dt><dd class="planos-fila">${o.planos ? `<a href="${esc(o.planos)}" target="_blank" rel="noopener">Abrir carpeta</a>` : "—"}
+      ${puedeDatos ? `<button type="button" class="lapiz chico" id="editar-planos" aria-label="Cambiar el enlace de planos" title="Pegar o cambiar el enlace de planos">${ICONO.editar}</button>` : ""}</dd>`;
   const datos = [["Nombre", o.nombre], ["Estructura", o.estructura], ["Licitación", o.licitacion], ["Año", o.anio],
-    ["Director de obra", o.director_obra], ["Fin de obra", fecha(o.fecha_fin && String(o.fecha_fin).slice(0, 10))]];
+    ["Director de obra", o.director_obra], ["Fin de obra", fecha(f10(o.fecha_fin))],
+    ["Mediciones", `${o.mediciones_mant || 0} de mantenimiento · ${o.mediciones_obra || 0} de obra${o.ultima_medicion ? ` · última ${fecha(f10(o.ultima_medicion))}` : ""}`]];
   const ficha = $("#ficha");
   ficha.innerHTML = `
     <div class="ficha-cabeza">
@@ -923,29 +964,39 @@ function pintarFichaMant(o) {
       <p class="tipo-obra">Estructura en mantenimiento${o.nombre ? ` · <b class="nombre-estructura">${esc(o.nombre)}</b>` : ""}</p>
       <p class="etapa-actual">${simbolo("mant", o, cat)}${esc(c.nombre)} <small>${esc(detalle)}</small></p>
       <div class="atajos">
+        ${atajo(o.planos, "planos", "Planos")}
         ${atajo(o.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${o.lat}%2C${o.lon}&travelmode=driving` : "", "maps", "Maps")}
         ${atajo(o.lat != null ? `https://waze.com/ul?ll=${o.lat},${o.lon}&navigate=yes` : "", "waze", "Waze")}
       </div>${herramientasHtml("estructura", o)}
     </div>
     <div class="ficha-bloque">
-      <h2>Plan de mantenimiento</h2>
-      <dl class="datos">
-        <dt>Recepción definitiva</dt><dd>${puedeRD ? `<input type="date" id="fecha-rd" class="fecha-rd" value="${esc(o.fecha_rd ? String(o.fecha_rd).slice(0, 10) : "")}" aria-label="Fecha de recepción definitiva">` : fecha(o.fecha_rd && String(o.fecha_rd).slice(0, 10))}</dd>
-        <dt>Última medición</dt><dd>${fecha(o.ultima_medicion && String(o.ultima_medicion).slice(0, 10))}</dd>
-        <dt>Próxima medición</dt><dd>${o.proxima_medicion ? fecha(String(o.proxima_medicion).slice(0, 10)) : "—"}</dd>
-        <dt>Mediciones</dt><dd>${o.mediciones_mant || 0} de mantenimiento · ${o.mediciones_obra || 0} de obra</dd>
-      </dl>
-      <p class="nota">Las mediciones se hacen cada 2 años: la próxima se cuenta desde la última de mantenimiento, o desde la recepción definitiva.
-        Las de obra se ven en la misma lista, marcadas «Obra».${editorMant() ? "" : " Tu usuario es de solo lectura en Mantenimiento."}</p>
+      <h2>Mantenimiento</h2>
+      ${hitos}
+      ${puedeMant ? "" : `<p class="nota">Tu usuario es de solo lectura en Mantenimiento.</p>`}
+    </div>
+    <div class="ficha-bloque">
+      <div class="bloque-titulo"><h2>Cuaderno de mantenimiento</h2>
+        ${notas?.length ? `<button type="button" class="lapiz" id="exportar-cuaderno" aria-label="Exportar este cuaderno a Word" title="Exportar este cuaderno a Word"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}</div>
+      ${puedeMant ? `<form class="form form-nota" id="form-nota">
+        <label>Fecha<input type="date" name="fecha" value="${hoy()}" required></label>
+        <label>Tipo<select name="tipo">${TIPOS_NOTA.map((t) => `<option value="${t}">${t[0] + t.slice(1).toLowerCase()}</option>`).join("")}</select></label>
+        <textarea name="texto" required placeholder="Qué se revisó, qué se hizo o qué falta" aria-label="Texto de la entrada"></textarea>
+        <button class="boton boton-primario" type="submit">Agregar al cuaderno</button>
+      </form>` : ""}
+      ${puedeMant && notas?.length ? `<p class="nota">Para cambiar o borrar una entrada, mantenela apretada (o clic derecho).</p>` : ""}
+      ${notas == null ? `<p class="nota">Cargando el cuaderno…</p>` : notas.length ? notas.map((x) => `<div class="entrada" data-nota="${x.id}"><div class="meta"><b>${fecha(f10(x.fecha))}</b><span>${esc(x.tipo[0] + x.tipo.slice(1).toLowerCase())}</span><span>${esc(x.autor || "")}</span></div><p>${esc(x.texto)}</p></div>`).join("")
+        : `<p class="nota">Todavía no hay entradas de mantenimiento.${puedeMant ? " Escribí la primera arriba." : ""}</p>`}
     </div>
     <div class="ficha-bloque">
       <h2>Datos de la estructura</h2>
-      <dl class="datos">${datos.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v ?? "—") || "—"}</dd>`).join("")}</dl>
-      <button type="button" class="enlace" id="ver-en-obra">Ver su ficha de obra (hitos y cuaderno)</button>
+      <dl class="datos">${datos.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v ?? "—") || "—"}</dd>`).join("")}${planosFila}</dl>
+      <button type="button" class="enlace" id="ver-en-obra">Ver su ficha de obra (hitos y cuaderno de obra)</button>
     </div>`;
   enlazarCerrar(ficha, cerrarFicha);
   enlazarCandado(ficha, "estructura", o, editorObra());
   enlazarHerramientas(ficha, "estructura", o);
+  const volver = () => abrirFichaMant(o.id);
+  // fecha de RD
   const rd = $("#fecha-rd", ficha);
   if (rd) rd.onchange = async () => {
     if (!navigator.onLine) return aviso("Para cambiar la fecha hace falta conexión.", true);
@@ -956,6 +1007,82 @@ function pintarFichaMant(o) {
       await refrescarMant();
     } catch (e) { aviso(e.message, true, 8000); rd.disabled = false; }
   };
+  // confirmar el próximo mantenimiento: se tilda, se elige la fecha (hoy, salvo que se cambie) y se confirma
+  const px = $("#mant-proximo", ficha);
+  const chk = px?.querySelector("input[type=checkbox]");
+  if (chk && puedeMant) chk.onchange = () => {
+    if (!chk.checked) return pintarFichaMant(o);
+    px.querySelector(".pend").outerHTML = `<span class="mant-confirmar"><input type="date" value="${hoy()}" max="${hoy()}" aria-label="Fecha en que se hizo">
+      <button type="button" class="boton boton-primario boton-chico">Confirmar</button></span>`;
+    const f = px.querySelector("input[type=date]"), b = px.querySelector("button");
+    f.focus();
+    b.onclick = async () => {
+      if (!f.value) return f.focus();
+      if (!navigator.onLine) return aviso("Para confirmar el mantenimiento hace falta conexión.", true);
+      b.disabled = true;
+      try {
+        await S.api.mantRealizado(o.id, f.value, f10(o.proxima_medicion) || null);
+        aviso(`Mantenimiento ${n + 1} realizado el ${fecha(f.value)}. El próximo, en 2 años.`);
+        S.fm.hechos = null;
+        await refrescarMant();
+      } catch (e) { aviso(e.message, true, 8000); b.disabled = false; }
+    };
+  };
+  // deshacer un mantenimiento confirmado por error
+  if (puedeMant) ficha.querySelectorAll("[data-mant]").forEach((el) => mantenerParaMenu(el, () => [["Deshacer este mantenimiento", async () => {
+    const h = lista.find((x) => String(x.id) === el.dataset.mant);
+    if (!h || !confirm(`¿Deshacer el mantenimiento del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return;
+    try { await S.api.mantDeshacer(h.id); aviso("Mantenimiento deshecho"); S.fm.hechos = null; await refrescarMant(); }
+    catch (e) { aviso(e.message, true, 8000); }
+  }, true]]));
+  const todos = $("#mant-todos", ficha);
+  if (todos) todos.onclick = () => { S.fm.todos = true; pintarFichaMant(o); };
+  // enlace de planos (el mismo de la ficha de obra)
+  const ep = $("#editar-planos", ficha);
+  if (ep) ep.onclick = () => {
+    const dd = ep.closest("dd");
+    dd.innerHTML = `<form class="planos-form"><input type="url" name="url" value="${esc(o.planos || "")}" placeholder="https://…" aria-label="Enlace de la carpeta de planos">
+      <button class="boton boton-chico boton-primario" type="submit">Guardar</button><button class="boton boton-chico" type="button" data-cancelar>Cancelar</button></form>`;
+    const f = dd.querySelector("form");
+    f.url.focus(); f.url.select();
+    f.querySelector("[data-cancelar]").onclick = () => pintarFichaMant(o);
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const url = f.url.value.trim();
+      if (url && !/^https?:\/\//i.test(url)) return aviso("El enlace tiene que empezar con http:// o https://", true);
+      f.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try {
+        await S.api.mantPlanos(o.id, url || null);
+        const base = S.datos.estructura.find((y) => y.id === o.id);
+        if (base) base.planos = url || null;
+        aviso(url ? "Enlace de planos guardado" : "Enlace de planos borrado");
+        await refrescarMant();
+      } catch (e) { aviso(e.message, true, 8000); f.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+    };
+  };
+  // cuaderno de mantenimiento
+  const fn = $("#form-nota", ficha);
+  if (fn) fn.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const b = fn.querySelector("button"); b.disabled = true;
+    try {
+      await S.api.agregarNota("estructura", o.id, { fecha: fn.fecha.value, tipo: fn.tipo.value, texto: fn.texto.value.trim(), autor: S.perfil.nombre, origen: "mantenimiento" });
+      aviso("Entrada agregada al cuaderno de mantenimiento");
+      await abrirFichaMant(o.id);
+    } catch (e) { aviso(e.message, true); b.disabled = false; }
+  };
+  if (puedeMant) ficha.querySelectorAll(".entrada[data-nota]").forEach((el) => {
+    const x = (notas || []).find((y) => String(y.id) === el.dataset.nota);
+    if (!x) return;
+    mantenerParaMenu(el, () => [["Editar entrada", () => editarNota(el, x, "estructura", o, volver), false, "editar"],
+      ["Eliminar entrada", async () => {
+        if (!confirm(`¿Eliminar la entrada del ${fecha(f10(x.fecha))}?\n«${String(x.texto).slice(0, 120)}»`)) return;
+        try { await S.api.borrarNota(x.id); aviso("Entrada eliminada"); await volver(); }
+        catch (e) { aviso(e.message, true); }
+      }, true]]);
+  });
+  const xc = $("#exportar-cuaderno", ficha);
+  if (xc) xc.onclick = () => exportarCuadernos(xc, { estructura: new Set([o.id]) }, o, "mantenimiento");
   $("#ver-en-obra", ficha).onclick = () => { const id = o.id; cambiarModo("obra"); abrirFicha("estructura", id); };
 }
 
@@ -1013,7 +1140,8 @@ function mostrarApp() {
   };
   $("#boton-historial").onclick = () => abrirHistorial();
   $("#boton-perfiles").onclick = () => abrirPerfiles(null, cerrarMedicion);
-  $("#boton-cuadernos").onclick = (ev) => exportarCuadernos(ev.currentTarget);
+  // desde Mantenimiento se exportan los cuadernos de mantenimiento; desde Seguimiento, los de obra
+  $("#boton-cuadernos").onclick = (ev) => exportarCuadernos(ev.currentTarget, null, null, S.modo === "mant" ? "mantenimiento" : "obra");
   $("#salir").onclick = salirCuenta;
   $("#estado-datos").onclick = () => { if (S.estadoRed === "sinred") actualizar(); };
   $("#actualizar-ahora").onclick = async () => { await actualizar(); pintarAjustes(); };
@@ -2524,9 +2652,9 @@ function pintarReferencias() {
   const f = (tp, o, nm) => `<li>${svgForma(forma(tp, o), "#ffffff", "#7a7a7a", forma(tp, o) === "asterisco" ? 17 : 14)}<span>${nm}</span></li>`;
   const c = (cat, tp = "estructura", o = { estructura: "MONOPOLO" }) => `<li>${simbolo(tp, o, cat, 0.95)}<span>${esc(CAT[cat].nombre)}</span></li>`;
   const linea = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 9 6 3l5 5 6-6" fill="none" stroke="#9a9a9a" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-  const mant = S.modo === "mant" ? `<section class="ajustes-bloque"><h3>Mantenimiento: próxima medición (cada 2 años)</h3><ul class="leyenda">
+  const mant = S.modo === "mant" ? `<section class="ajustes-bloque"><h3>Mantenimiento: próximo mantenimiento (cada 2 años)</h3><ul class="leyenda">
       ${c("m_vencida", "mant")}${c("m_pronto", "mant")}${c("m_aldia", "mant")}${c("m_sinfecha", "mant")}</ul>
-      <p class="nota" style="margin:8px 0 0">Se cuenta desde la última medición de mantenimiento o, si todavía no hay, desde la recepción definitiva.</p></section>` : "";
+      <p class="nota" style="margin:8px 0 0">Se cuenta desde el último mantenimiento confirmado o, si todavía no hubo, desde la recepción definitiva.</p></section>` : "";
   $("#panel-referencias").innerHTML = `${mant}
     <section class="ajustes-bloque"><h3>Formas</h3><ul class="leyenda">
       ${f("estructura", { estructura: "MÁSTIL" }, "Mástil")}${f("estructura", { estructura: "MONOPOLO" }, "Monopolo")}
@@ -2875,6 +3003,7 @@ function cerrarFicha() {
 }
 
 function pintarFicha(tipo, o, hitos, notas) {
+  notas = notas && notas.filter((n) => (n.origen || "obra") === "obra");   // el de mantenimiento está en su ficha
   const cat = categoria(tipo, o), c = CAT[cat];
   const pasos = ESCALERA[tipo];
   const clave = ["r6", "r3", "vencida", "plazo", "sinfecha", "sinrecep", "provisoria"].includes(cat) ? "recepcion" : cat === "terminada" ? "terminada" : cat;
@@ -3036,7 +3165,7 @@ function finPrevistoHtml(o, tipo, h) {
 
 // Cuaderno: la entrada se cambia en el lugar (fecha, tipo y texto)
 const TIPOS_NOTA = ["NOTA", "VISITA", "PROBLEMA", "PEDIDO", "ACTA"];
-function editarNota(el, n, tipo, o) {
+function editarNota(el, n, tipo, o, volver = () => abrirFicha(tipo, o.id)) {
   el.innerHTML = `<form class="form form-nota">
     <label>Fecha<input type="date" name="fecha" value="${esc(String(n.fecha).slice(0, 10))}" required></label>
     <label>Tipo<select name="tipo">${TIPOS_NOTA.map((t) => `<option value="${t}" ${n.tipo === t ? "selected" : ""}>${t[0] + t.slice(1).toLowerCase()}</option>`).join("")}</select></label>
@@ -3045,14 +3174,14 @@ function editarNota(el, n, tipo, o) {
   </form>`;
   const f = el.querySelector("form");
   f.texto.focus();
-  f.querySelector("[data-cancelar]").onclick = () => abrirFicha(tipo, o.id);
+  f.querySelector("[data-cancelar]").onclick = volver;
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const b = f.querySelector("[type=submit]"); b.disabled = true;
     try {
       await S.api.editarNota(n.id, { fecha: f.fecha.value, tipo: f.tipo.value, texto: f.texto.value.trim() });
       aviso("Entrada cambiada");
-      await abrirFicha(tipo, o.id);
+      await volver();
     } catch (e) { aviso(e.message, true); b.disabled = false; }
   };
 }
@@ -7274,11 +7403,13 @@ async function abrirPlantilla(archivo) {
 }
 // ---- Cuadernos de obra a un documento Word (.docx armado a mano: título, una sección por estructura u obra)
 // «cuales»: { estructura: Set de ids, obra: Set de ids } para limitar a las filas de la Tabla; sin nada, todos.
-async function exportarCuadernos(boton, cuales = null, uno = null) {
+async function exportarCuadernos(boton, cuales = null, uno = null, origen = "obra") {
+  const mant = origen === "mantenimiento";
   const original = boton?.textContent, conTexto = boton && !boton.querySelector("svg");
   if (boton) { boton.disabled = true; if (conTexto) boton.textContent = "Armando el documento…"; }
   try {
-    const [XLSX, notas] = await Promise.all([prepararExcel(), conTiempo(S.api.cuadernoTodo(), 30000)]);
+    const [XLSX, todasNotas] = await Promise.all([prepararExcel(), conTiempo(S.api.cuadernoTodo(), 30000)]);
+    const notas = todasNotas.filter((n) => (n.origen || "obra") === origen);
     const grupos = [];
     for (const [tipo, clave, nombre] of [["estructura", "estructura_id", "Estructuras"], ["obra", "obra_id", "Obras"]]) {
       const porId = new Map();
@@ -7292,7 +7423,8 @@ async function exportarCuadernos(boton, cuales = null, uno = null) {
     const x = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const corrida = (t, extra = "") => String(t ?? "").split("\n").map((l, i) => `${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${x(l)}</w:t>`).join("").replace(/^/, `<w:r>${extra}`) + "</w:r>";
     const par = (t, estilo, extra = "") => `<w:p>${estilo ? `<w:pPr><w:pStyle w:val="${estilo}"/></w:pPr>` : ""}${corrida(t, extra)}</w:p>`;
-    const cuerpo = [par(uno ? `Cuaderno de obra ${uno.codigo}` : "Cuadernos de obra", "Title"), par(`Seguimiento de obras OICI · exportado el ${fecha(hoy())} · ${total} entrada${total === 1 ? "" : "s"}`, "Subtitle")];
+    const nombreCuad = mant ? "mantenimiento" : "obra";
+    const cuerpo = [par(uno ? `Cuaderno de ${nombreCuad} ${uno.codigo}` : `Cuadernos de ${nombreCuad}`, "Title"), par(`${mant ? "Mantenimiento obras OICI" : "Seguimiento de obras OICI"} · exportado el ${fecha(hoy())} · ${total} entrada${total === 1 ? "" : "s"}`, "Subtitle")];
     for (const g of grupos) {
       cuerpo.push(par(g.nombre, "Heading1"));
       for (const { o, ns } of g.elems) {
@@ -7326,7 +7458,7 @@ async function exportarCuadernos(boton, cuales = null, uno = null) {
     for (const [ruta, txt] of Object.entries(archivos)) XLSX.CFB.utils.cfb_add(zip, ruta, new TextEncoder().encode(txt));
     const bytes = XLSX.CFB.write(zip, { fileType: "zip", type: "array" });
     const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: uno ? `cuaderno-${String(uno.codigo).replace(/[^\w-]+/g, "")}-${hoy()}.docx` : `cuadernos-de-obra-${hoy()}.docx` });
+    const a = Object.assign(document.createElement("a"), { href: url, download: uno ? `cuaderno-${mant ? "mantenimiento-" : ""}${String(uno.codigo).replace(/[^\w-]+/g, "")}-${hoy()}.docx` : `cuadernos-de-${nombreCuad}-${hoy()}.docx` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     aviso(`Cuadernos exportados: ${total} entrada${total === 1 ? "" : "s"}`);

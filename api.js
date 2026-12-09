@@ -185,7 +185,9 @@ async function crearNeon() {
       chequear(await neon.from("hitos").update(cambios).eq("id", id), "Guardar hito");
     },
     async agregarNota(tipo, id, nota) {
-      chequear(await neon.from("cuaderno").insert({ ...nota, [CLAVE[tipo]]: id }), "Guardar en el cuaderno");
+      // el origen solo va en las de mantenimiento (sql/parte46): las de obra andan igual sin esa parte
+      const { origen, ...resto } = nota;
+      chequear(await neon.from("cuaderno").insert({ ...resto, ...(origen === "mantenimiento" ? { origen } : {}), [CLAVE[tipo]]: id }), "Guardar en el cuaderno");
     },
     // cambiar y borrar entradas (sql/parte33): si la base no deja, no vuelve ninguna fila
     async editarNota(idNota, cambios) {
@@ -231,6 +233,19 @@ async function crearNeon() {
       if (error) throw new Error(/mantenimiento_estructuras|schema cache|could not find/i.test(error.message)
         ? "FALTA_MANTENIMIENTO" : "Mantenimiento: " + error.message);
       return data || [];
+    },
+    // Mantenimientos realizados (sql/parte46): el pendiente se calcula, al confirmarlo se agrega una fila
+    async mantenimientos(estructuraId) {
+      const { data, error } = await neon.from("mantenimientos").select("*").eq("estructura_id", estructuraId).order("fecha", { ascending: false });
+      if (error) throw new Error(/mantenimientos|schema cache|could not find|does not exist/i.test(error.message) ? "FALTA_PARTE46" : error.message);
+      return data || [];
+    },
+    async mantRealizado(estructuraId, fecha, prevista) {
+      chequear(await neon.rpc("mant_realizado", { p_estructura: estructuraId, p_fecha: fecha, p_prevista: prevista || null }), "Confirmar mantenimiento");
+    },
+    async mantDeshacer(id) { chequear(await neon.rpc("mant_deshacer", { p_id: id }), "Deshacer mantenimiento"); },
+    async mantPlanos(estructuraId, url) {
+      chequear(await neon.rpc("mant_planos", { p_estructura: estructuraId, p_url: url || null }), "Enlace de planos");
     },
     async mantFechaRD(estructuraId, fecha) {
       chequear(await neon.rpc("mant_fecha_rd", { p_estructura: estructuraId, p_fecha: fecha || null }), "Fecha de recepción definitiva");
@@ -356,6 +371,9 @@ function crearDemo() {
   ];
   // fecha de la recepción definitiva de las de mantenimiento (MRJ sin fecha cargada)
   const rdDemo = { 11: dia(-1400), 12: dia(-640), 13: dia(-900), 14: dia(-300) };
+  // mantenimientos realizados: RVA tuvo uno hace 2 meses (queda al día)
+  const mantsDemo = [{ id: 1, estructura_id: 13, fecha: dia(-60), fecha_prevista: dia(-170), autor: "Marta (mantenimiento)", autor_id: "u-marta" }];
+  let mid = 2;
   const obr = [
     { id: 1, codigo: "SALA-12", estado: "PROY", etapa: 1, sala: "Sala Norte", localidad: "Rivera", departamento: "Rivera",
       licitacion: "L-22", tarea: "Ampliación", descripcion: "COSITIO", director_obra: "G.S.", planos: null,
@@ -504,14 +522,28 @@ function crearDemo() {
       const sumar2 = (f) => { const d = new Date(f + "T12:00:00"); d.setFullYear(d.getFullYear() + 2); return d.toISOString().slice(0, 10); };
       return est.filter((o) => o.recepcion === "RD").map((o) => {
         const ms = mediciones.filter((m) => m.estructura_id === o.id), mant = ms.filter((m) => m.origen === "mantenimiento");
-        const ultima = ms.map((m) => m.fecha).sort().pop() || null, ultMant = mant.map((m) => m.fecha).sort().pop() || null;
+        const ultima = ms.map((m) => m.fecha).sort().pop() || null;
+        const hechos = mantsDemo.filter((x) => x.estructura_id === o.id), ultMant = hechos.map((x) => x.fecha).sort().pop() || null;
         const base = [rdDemo[o.id], ultMant].filter(Boolean).sort().pop();
         return { id: o.id, codigo: o.codigo, nombre: o.nombre || null, estructura: o.estructura, licitacion: o.licitacion, anio: String(o.anio),
           director_obra: o.director_obra, candado: o.candado || null, lat: o.lat, lon: o.lon, fecha_fin: o.fecha_fin, fecha_rd: rdDemo[o.id] || null,
-          mediciones_obra: ms.length - mant.length, mediciones_mant: mant.length, ultima_medicion: ultima, proxima_medicion: base ? sumar2(base) : null };
+          planos: o.planos || null, mediciones_obra: ms.length - mant.length, mediciones_mant: mant.length, ultima_medicion: ultima,
+          mantenimientos: hechos.length, ultimo_mantenimiento: ultMant, proxima_medicion: base ? sumar2(base) : null };
       });
     },
     async mantFechaRD(id, f) { await espera(); if (f) rdDemo[id] = f; else delete rdDemo[id]; },
+    async mantenimientos(id) { await espera(); return structuredClone(mantsDemo.filter((x) => x.estructura_id === id)).sort((a, b) => b.fecha.localeCompare(a.fecha)); },
+    async mantRealizado(id, f, prev) {
+      await espera();
+      if (!f || f > dia(0)) throw new Error("La fecha del mantenimiento no puede ser futura");
+      mantsDemo.push({ id: mid++, estructura_id: id, fecha: f, fecha_prevista: prev || null, autor: yo.nombre, autor_id: "demo" });
+    },
+    async mantDeshacer(mantId) { await espera(); const i = mantsDemo.findIndex((x) => x.id === mantId); if (i >= 0) mantsDemo.splice(i, 1); },
+    async mantPlanos(id, url) {
+      await espera();
+      if (url && !/^https?:\/\//i.test(url)) throw new Error("El enlace tiene que empezar con http:// o https://");
+      est.find((x) => x.id === id).planos = url || null;
+    },
     async adminSector(id, sector, jefe) {
       await espera();
       Object.assign(cuentas.find((c) => c.user_id === id), { sector, jefe: !!jefe });

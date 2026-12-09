@@ -817,3 +817,18 @@ body.con-medicion { overflow: hidden; }
 .barra.compacta .modo[aria-pressed="true"]::after { content: "⇄"; margin-left: 5px; font-size: .8em; font-weight: 500; color: var(--acento); }
 .barra { min-width: 0; overflow: hidden; }
 .jefe-check { align-self: end; margin-bottom: 10px !important; }
+/* hitos de mantenimiento */
+.hito .fecha-hecho { font-size: 13px; color: var(--tinta-suave); }
+.hito .nom small { color: var(--tinta-suave); font-size: 12px; }
+.mant-proximo .nom { font-weight: 600; }
+.mant-proximo .pend { color: #f2d024; }
+.mant-proximo.vencido .pend { color: var(--error); }
+.mant-confirmar { display: flex; gap: 6px; align-items: center; }
+.mant-confirmar input[type=date] { width: 132px; }
+.mant-siguiente { margin: 10px 0 0; }
+#mant-todos { margin: 6px 0 2px; font-size: 13px; }
+.planos-fila { display: flex; align-items: center; gap: 8px; }
+.lapiz.chico { width: 28px; height: 28px; padding: 4px; }
+.lapiz.chico svg { width: 16px; height: 16px; }
+.planos-form { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.planos-form input { flex: 1 1 180px; min-width: 0; background: var(--campo); border: 1px solid var(--linea); border-radius: 5px; padding: 5px 8px; }
