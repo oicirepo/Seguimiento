@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-3";
+import { crearApi, CORREO_ANTEL } from "./api.js?v=2026-12-09-4";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -20,9 +20,9 @@ const CAT = {
   provisoria:  { nombre: "Terminada, con provisoria", color: "#a9a9a9", grupo: "cerrada", terminada: true },
   recibida:    { nombre: "Terminada, con definitiva", color: "#838383", grupo: "cerrada", terminada: true },
   terminada:   { nombre: "Terminada",               color: "#838383", grupo: "cerrada", terminada: true },
-  // Mantenimiento: estructuras con recepción definitiva, según cuándo toca la próxima medición (cada 2 años)
-  m_vencida:   { nombre: "Mantenimiento vencido",     color: "#c1272d", grupo: "mant" },
-  m_pronto:    { nombre: "Mantenimiento en menos de 6 meses", color: "#f2d024", grupo: "mant" },
+  // Mantenimiento: estructuras con recepción definitiva, según cuándo toca la próxima inspección (cada 3 años)
+  m_vencida:   { nombre: "Inspección vencida",        color: "#c1272d", grupo: "mant" },
+  m_pronto:    { nombre: "Inspección en menos de 6 meses", color: "#f2d024", grupo: "mant" },
   m_aldia:     { nombre: "Al día",                    color: "#2e9e44", grupo: "mant" },
   m_sinfecha:  { nombre: "Sin fecha de RD",           color: "#bdbdbd", grupo: "mant" },
 };
@@ -40,7 +40,7 @@ const CAPAS = [
   { id: "mant", grupo: "MANTENIMIENTO", nombre: "Estructuras en mantenimiento", tipo: "mant", modo: "mant",
     cats: ["m_vencida", "m_pronto", "m_aldia", "m_sinfecha"], on: true },
 ];
-// Las capas del modo en que se está trabajando (Seguimiento de obras o Mantenimiento)
+// Las capas del modo en que se está trabajando (Proyectos o Mantenimiento)
 const capasDelModo = () => CAPAS.filter((c) => (c.modo || "obra") === S.modo);
 // Qué símbolo queda arriba cuando dos se tocan: primero lo que está en obra, después recepciones,
 // proyectos y al fondo las terminadas.
@@ -104,7 +104,7 @@ function categoriaTerminada(o) {
 }
 const terminadaEst = (tipo, o) => tipo === "estructura" && (o.estado === "FIN" || (o.etapa || 1) >= 5);
 
-// Mantenimiento: el próximo es 2 años después del último realizado (o de la RD)
+// Mantenimiento: la próxima inspección es 3 años después de la última realizada (o de la RD)
 const diasAProxima = (o) => (o.proxima_medicion ? Math.round((new Date(String(o.proxima_medicion).slice(0, 10) + "T12:00:00") - new Date(hoy() + "T12:00:00")) / 864e5) : null);
 function categoriaMant(o) {
   const d = diasAProxima(o);
@@ -160,7 +160,7 @@ function aviso(texto, mal = false, ms = 0) {
 const S = {
   api: null, usuario: null, perfil: null,
   datos: { estructura: [], obra: [], relev: [], amoj: [], tri: [], padr: [], mant: [] },
-  modo: "obra", // "obra" (Seguimiento de obras) o "mant" (Mantenimiento)
+  modo: "obra", // "obra" (Proyectos OICI) o "mant" (Mantenimiento OICI)
   capaOn: { ...Object.fromEntries(CAPAS.map((c) => [c.id, c.on])), relev: true, amoj: true, tri: true, padr: true },
   catOn: Object.fromEntries(CAPAS.flatMap((c) => c.cats.map((k) => [`${c.id}:${k}`, !(c.apagadas || []).includes(k)]))),
   abiertoArbol: Object.fromEntries(CAPAS.map((c) => [c.id, c.on])),
@@ -839,7 +839,7 @@ function ponerUsuario() {
   ponerModo();
 }
 
-// ------------------------------------------------------------ Seguimiento de obras / Mantenimiento
+// ------------------------------------------------------------ Proyectos OICI / Mantenimiento OICI
 // Todos ven los dos modos; cada uno edita solo en el de su sector (el jefe y el administrador, en los dos).
 function ponerModo() {
   const mant = S.modo === "mant";
@@ -848,7 +848,7 @@ function ponerModo() {
   $("#boton-nuevo").hidden = mant || !editor();
   $("#boton-poligono").hidden = mant || !editor();
   $("#abrir-tabla").hidden = mant;
-  document.title = mant ? "Mantenimiento obras OICI" : "Seguimiento de obras OICI";
+  document.title = mant ? "Mantenimiento OICI" : "Proyectos OICI";
   requestAnimationFrame(ajustarModos);
 }
 // Si en la barra no entran los dos títulos (celular con botones de editor), queda solo el activo, con ⇄ para cambiar
@@ -864,8 +864,8 @@ function ajustarModos() {
     || (modos && modos.scrollWidth > modos.clientWidth + 1);
   barra.classList.toggle("compacta", compacta);
   document.querySelectorAll("[data-modo-app]").forEach((b) => {
-    const activo = b.dataset.modoApp === S.modo, otro = S.modo === "mant" ? "Seguimiento de obras" : "Mantenimiento";
-    b.title = activo ? (compacta ? `Tocá para pasar a ${otro}` : "") : `Pasar a ${b.dataset.modoApp === "mant" ? "Mantenimiento" : "Seguimiento de obras"}`;
+    const activo = b.dataset.modoApp === S.modo, otro = S.modo === "mant" ? "Proyectos" : "Mantenimiento";
+    b.title = activo ? (compacta ? `Tocá para pasar a ${otro}` : "") : `Pasar a ${b.dataset.modoApp === "mant" ? "Mantenimiento" : "Proyectos"}`;
   });
 }
 addEventListener("resize", () => requestAnimationFrame(ajustarModos));
@@ -882,7 +882,7 @@ function cambiarModo(m) {
 function notaMantenimiento() {
   if (S.mantFalta) return `<p class="nota aviso-filtro">Falta preparar la base para Mantenimiento (sql/parte45_mantenimiento.sql).</p>`;
   const sin = (S.datos.mant || []).filter((o) => !o.fecha_rd).length;
-  return `<p class="nota aviso-filtro">Estructuras con recepción definitiva. El próximo mantenimiento toca 2 años después del último realizado, o de la recepción definitiva si todavía no hubo.${sin ? ` ${sin === 1 ? "Una no tiene" : `${sin} no tienen`} cargada la fecha de RD: se carga en su ficha.` : ""}</p>`;
+  return `<p class="nota aviso-filtro">Estructuras con recepción definitiva. La próxima inspección toca 3 años después de la última realizada, o de la recepción definitiva si todavía no hubo.${sin ? ` ${sin === 1 ? "Una no tiene" : `${sin} no tienen`} cargada la fecha de RD: se carga en su ficha.` : ""}</p>`;
 }
 // Vuelve a pedir las estructuras de mantenimiento (después de confirmar un mantenimiento, la RD o los planos)
 async function refrescarMant() {
@@ -895,7 +895,7 @@ async function refrescarMant() {
   } catch (e) { if (!sinRed(e)) aviso(e.message === "FALTA_MANTENIMIENTO" ? "Falta preparar la base para Mantenimiento." : e.message, true); }
 }
 
-// Ficha de mantenimiento: lo de la lista al instante; el cuaderno y los mantenimientos realizados, cuando llegan
+// Ficha de mantenimiento: lo de la lista al instante; el cuaderno y las inspecciones realizadas, cuando llegan
 async function abrirFichaMant(id) {
   const o = (S.datos.mant || []).find((x) => x.id === id);
   if (!o) return aviso("Esa estructura no está en mantenimiento.", true);
@@ -924,7 +924,7 @@ async function abrirFichaMant(id) {
 
 function pintarFichaMant(o) {
   const cat = categoriaMant(o), c = CAT[cat], d = diasAProxima(o);
-  const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencido hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
+  const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencida hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
   const puedeMant = editorMant(), puedeDatos = editorMant() || editorObra();
   const { notas, hechos } = S.fm?.id === o.id ? S.fm : { notas: null, hechos: null };
   const f10 = (v) => (v ? String(v).slice(0, 10) : "");
@@ -932,23 +932,23 @@ function pintarFichaMant(o) {
   const lista = Array.isArray(hechos) ? hechos : [];
   const n = lista.length, visibles = S.fm?.todos ? lista : lista.slice(0, 3);
   const realizado = (h, k) => `<div class="hito hecho mant-hecho" data-mant="${h.id}">
-      <input type="checkbox" checked disabled aria-label="Mantenimiento ${k} realizado">
-      <span class="nom">Mantenimiento ${k}${h.autor ? ` <small>· ${esc(h.autor)}</small>` : ""}</span>
+      <input type="checkbox" checked disabled aria-label="Inspección ${k} realizada">
+      <span class="nom">Inspección ${k}${h.autor ? ` <small>· ${esc(h.autor)}</small>` : ""}</span>
       <span class="fecha-hecho">${fecha(f10(h.fecha))}</span></div>`;
   const toca = cat === "m_vencida" || cat === "m_pronto";
   const proximo = !o.proxima_medicion ? ""
     : toca ? `<div class="hito mant-proximo${cat === "m_vencida" ? " vencido" : ""}" id="mant-proximo">
-        <input type="checkbox" ${puedeMant ? "" : "disabled"} aria-label="Confirmar mantenimiento ${n + 1}">
-        <span class="nom">Mantenimiento ${n + 1}</span>
-        <span class="pend">${cat === "m_vencida" ? "vencido" : "previsto"} ${fecha(f10(o.proxima_medicion))}</span></div>`
-    : `<p class="nota mant-siguiente">Próximo mantenimiento: <b>${fecha(f10(o.proxima_medicion))}</b>. Aparece para confirmar 6 meses antes.</p>`;
-  const hitos = hechos === "falta" ? `<p class="nota">Para confirmar mantenimientos falta preparar la base (sql/parte46_mantenimiento_hitos.sql).</p>`
+        <input type="checkbox" ${puedeMant ? "" : "disabled"} aria-label="Confirmar inspección ${n + 1}">
+        <span class="nom">Inspección ${n + 1}</span>
+        <span class="pend">${cat === "m_vencida" ? "vencida" : "prevista"} ${fecha(f10(o.proxima_medicion))}</span></div>`
+    : `<p class="nota mant-siguiente">Próxima inspección: <b>${fecha(f10(o.proxima_medicion))}</b>. Aparece para confirmar 6 meses antes.</p>`;
+  const hitos = hechos === "falta" ? `<p class="nota">Para confirmar inspecciones falta preparar la base (sql/parte46_mantenimiento_hitos.sql).</p>`
     : `<div class="hito${o.fecha_rd ? " hecho" : ""}">
         <input type="checkbox" ${o.fecha_rd ? "checked" : ""} disabled aria-label="Recepción definitiva">
         <span class="nom">Recepción definitiva</span>
         ${puedeDatos ? `<input type="date" id="fecha-rd" value="${esc(f10(o.fecha_rd))}" aria-label="Fecha de recepción definitiva">`
           : `<span class="${o.fecha_rd ? "fecha-hecho" : "pend"}">${o.fecha_rd ? fecha(f10(o.fecha_rd)) : "sin fecha"}</span>`}</div>
-      ${hechos == null ? `<p class="nota">Cargando los mantenimientos…</p>` : [...visibles].reverse().map((h) => realizado(h, n - lista.indexOf(h))).join("")}
+      ${hechos == null ? `<p class="nota">Cargando las inspecciones…</p>` : [...visibles].reverse().map((h) => realizado(h, n - lista.indexOf(h))).join("")}
       ${n > visibles.length ? `<button type="button" class="enlace" id="mant-todos">Ver los ${n - visibles.length} anteriores</button>` : ""}
       ${hechos == null ? "" : proximo}`;
   const planosFila = `<dt>Planos</dt><dd class="planos-fila">${o.planos ? `<a href="${esc(o.planos)}" target="_blank" rel="noopener">Abrir carpeta</a>` : "—"}
@@ -970,7 +970,7 @@ function pintarFichaMant(o) {
       </div>${herramientasHtml("estructura", o)}
     </div>
     <div class="ficha-bloque">
-      <h2>Mantenimiento</h2>
+      <h2>Inspecciones</h2>
       ${hitos}
       ${puedeMant ? "" : `<p class="nota">Tu usuario es de solo lectura en Mantenimiento.</p>`}
     </div>
@@ -1007,7 +1007,7 @@ function pintarFichaMant(o) {
       await refrescarMant();
     } catch (e) { aviso(e.message, true, 8000); rd.disabled = false; }
   };
-  // confirmar el próximo mantenimiento: se tilda, se elige la fecha (hoy, salvo que se cambie) y se confirma
+  // confirmar la próxima inspección: se tilda, se elige la fecha (hoy, salvo que se cambie) y se confirma
   const px = $("#mant-proximo", ficha);
   const chk = px?.querySelector("input[type=checkbox]");
   if (chk && puedeMant) chk.onchange = () => {
@@ -1022,17 +1022,17 @@ function pintarFichaMant(o) {
       b.disabled = true;
       try {
         await S.api.mantRealizado(o.id, f.value, f10(o.proxima_medicion) || null);
-        aviso(`Mantenimiento ${n + 1} realizado el ${fecha(f.value)}. El próximo, en 2 años.`);
+        aviso(`Inspección ${n + 1} realizada el ${fecha(f.value)}. La próxima, en 3 años.`);
         S.fm.hechos = null;
         await refrescarMant();
       } catch (e) { aviso(e.message, true, 8000); b.disabled = false; }
     };
   };
-  // deshacer un mantenimiento confirmado por error
-  if (puedeMant) ficha.querySelectorAll("[data-mant]").forEach((el) => mantenerParaMenu(el, () => [["Deshacer este mantenimiento", async () => {
+  // deshacer una inspección confirmada por error
+  if (puedeMant) ficha.querySelectorAll("[data-mant]").forEach((el) => mantenerParaMenu(el, () => [["Deshacer esta inspección", async () => {
     const h = lista.find((x) => String(x.id) === el.dataset.mant);
-    if (!h || !confirm(`¿Deshacer el mantenimiento del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return;
-    try { await S.api.mantDeshacer(h.id); aviso("Mantenimiento deshecho"); S.fm.hechos = null; await refrescarMant(); }
+    if (!h || !confirm(`¿Deshacer la inspección del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return;
+    try { await S.api.mantDeshacer(h.id); aviso("Inspección deshecha"); S.fm.hechos = null; await refrescarMant(); }
     catch (e) { aviso(e.message, true, 8000); }
   }, true]]));
   const todos = $("#mant-todos", ficha);
@@ -1793,7 +1793,7 @@ async function hacerInforme(boton, id, filas, respetar) {
       doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(30);
       doc.text(capa.nombre, 12, 14);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(90);
-      doc.text(`Seguimiento de obras OICI · ${fecha(hoy())}`, W - 12, 14, { align: "right" });
+      doc.text(`Proyectos OICI · ${fecha(hoy())}`, W - 12, 14, { align: "right" });
       doc.text(pie, 12, 19.5);
     };
     cabeza();
@@ -2429,7 +2429,7 @@ async function exportarExcel(id, filasTabla, boton) {
     const PARES_DIAS = { [ETQ_DIAS(capa.tipo)]: [ETQ_FIN(capa.tipo), diasAlFin], "Días x corregido": ["Fin corregido", diasAlCorregido] };
     const colP = cols.findIndex((c) => c[0] === ETQ_FIN(capa.tipo)), colC = cols.findIndex((c) => c[0] === "Fin corregido");
     const filas = [
-      [capa.nombre], [`Seguimiento de obras OICI · exportado el ${fecha(hoy())} · ${xs.length} en total`], [],
+      [capa.nombre], [`Proyectos OICI · exportado el ${fecha(hoy())} · ${xs.length} en total`], [],
       cols.map((c) => c[0]), ...xs.map((x) => cols.map((c) => c[1](x) ?? null))];
     const hoja = XLSX.utils.aoa_to_sheet(filas, { cellDates: true, dateNF: "dd/mm/yyyy" });
     const ref = (r, c) => XLSX.utils.encode_cell({ r, c });
@@ -2473,7 +2473,7 @@ async function exportarExcel(id, filasTabla, boton) {
     hoja["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: C, c: 0 }, e: { r: filas.length - 1, c: cols.length - 1 } }) };
     const editables = cols.filter((c) => c[2]).map((c) => c[0]);
     const leeme = XLSX.utils.aoa_to_sheet([
-      ["Seguimiento de obras OICI", ""],
+      ["Proyectos OICI", ""],
       ["Capa", capa.nombre],
       ["Tipo", capa.tipo],
       ["Exportado", new Date().toLocaleString("es-UY")],
@@ -2652,9 +2652,9 @@ function pintarReferencias() {
   const f = (tp, o, nm) => `<li>${svgForma(forma(tp, o), "#ffffff", "#7a7a7a", forma(tp, o) === "asterisco" ? 17 : 14)}<span>${nm}</span></li>`;
   const c = (cat, tp = "estructura", o = { estructura: "MONOPOLO" }) => `<li>${simbolo(tp, o, cat, 0.95)}<span>${esc(CAT[cat].nombre)}</span></li>`;
   const linea = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M1 9 6 3l5 5 6-6" fill="none" stroke="#9a9a9a" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-  const mant = S.modo === "mant" ? `<section class="ajustes-bloque"><h3>Mantenimiento: próximo mantenimiento (cada 2 años)</h3><ul class="leyenda">
+  const mant = S.modo === "mant" ? `<section class="ajustes-bloque"><h3>Mantenimiento: próxima inspección (cada 3 años)</h3><ul class="leyenda">
       ${c("m_vencida", "mant")}${c("m_pronto", "mant")}${c("m_aldia", "mant")}${c("m_sinfecha", "mant")}</ul>
-      <p class="nota" style="margin:8px 0 0">Se cuenta desde el último mantenimiento confirmado o, si todavía no hubo, desde la recepción definitiva.</p></section>` : "";
+      <p class="nota" style="margin:8px 0 0">Se cuenta desde la última inspección confirmada o, si todavía no hubo, desde la recepción definitiva.</p></section>` : "";
   $("#panel-referencias").innerHTML = `${mant}
     <section class="ajustes-bloque"><h3>Formas</h3><ul class="leyenda">
       ${f("estructura", { estructura: "MÁSTIL" }, "Mástil")}${f("estructura", { estructura: "MONOPOLO" }, "Monopolo")}
@@ -3593,14 +3593,14 @@ async function abrirAdmin() {
     + (c.jefe ? " · jefe" : "");
   // Sector: dónde edita (en el otro solo mira). El jefe edita en los dos.
   const sectorSel = (c) => `<div class="dos"><label>Sector<select name="sector">
-      <option value="obras" ${(c?.sector || "obras") === "obras" ? "selected" : ""}>Seguimiento de obras</option>
+      <option value="obras" ${(c?.sector || "obras") === "obras" ? "selected" : ""}>Proyectos</option>
       <option value="mantenimiento" ${c?.sector === "mantenimiento" ? "selected" : ""}>Mantenimiento</option></select></label>
     <label class="check jefe-check"><input type="checkbox" name="jefe" ${c?.jefe ? "checked" : ""}> Jefe de oficina (edita en los dos)</label></div>`;
   const rolSel = (r) => `<select name="rol"><option value="EDITOR" ${r === "EDITOR" ? "selected" : ""}>Editor</option><option value="LECTOR" ${r === "LECTOR" ? "selected" : ""}>Solo visualizar</option></select>`;
   const reg = (c) => (c.registrado ? "se registró el " + fecha(String(c.registrado).slice(0, 10)) : "");
   caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Usuarios</h2>
       <p class="nota">Quien se registra en la web con un correo @antel.com.uy o @mail.antel.com.uy aparece acá. Aprobala: por defecto entra como <b>Solo visualizar</b> (ve todas las obras, sin D.O.); si es director de obra, elegí «Con obras» y cuál.
-        El <b>sector</b> dice dónde edita: Seguimiento de obras o Mantenimiento; el otro lo ve sin poder cambiar nada. El <b>jefe de oficina</b> edita en los dos.</p></div>
+        El <b>sector</b> dice dónde edita: Proyectos o Mantenimiento; el otro lo ve sin poder cambiar nada. El <b>jefe de oficina</b> edita en los dos.</p></div>
     <div class="ficha-bloque">
       <h2>Esperando habilitación <span class="cuenta">${pend.length || ""}</span></h2>
       ${pend.length ? pend.map((c) => `<form class="form cuenta-form" data-id="${esc(c.user_id)}">
@@ -7424,7 +7424,7 @@ async function exportarCuadernos(boton, cuales = null, uno = null, origen = "obr
     const corrida = (t, extra = "") => String(t ?? "").split("\n").map((l, i) => `${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${x(l)}</w:t>`).join("").replace(/^/, `<w:r>${extra}`) + "</w:r>";
     const par = (t, estilo, extra = "") => `<w:p>${estilo ? `<w:pPr><w:pStyle w:val="${estilo}"/></w:pPr>` : ""}${corrida(t, extra)}</w:p>`;
     const nombreCuad = mant ? "mantenimiento" : "obra";
-    const cuerpo = [par(uno ? `Cuaderno de ${nombreCuad} ${uno.codigo}` : `Cuadernos de ${nombreCuad}`, "Title"), par(`${mant ? "Mantenimiento obras OICI" : "Seguimiento de obras OICI"} · exportado el ${fecha(hoy())} · ${total} entrada${total === 1 ? "" : "s"}`, "Subtitle")];
+    const cuerpo = [par(uno ? `Cuaderno de ${nombreCuad} ${uno.codigo}` : `Cuadernos de ${nombreCuad}`, "Title"), par(`${mant ? "Mantenimiento OICI" : "Proyectos OICI"} · exportado el ${fecha(hoy())} · ${total} entrada${total === 1 ? "" : "s"}`, "Subtitle")];
     for (const g of grupos) {
       cuerpo.push(par(g.nombre, "Heading1"));
       for (const { o, ns } of g.elems) {

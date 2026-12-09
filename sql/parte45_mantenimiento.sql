@@ -4,7 +4,7 @@
 -- - rol_web() pasa a ser el rol en Seguimiento de obras: un editor de mantenimiento ahí es lector.
 --   rol_mant() es el rol en Mantenimiento.
 -- - Mediciones con origen (obra / mantenimiento): cada una la edita quien puede en ese sector.
--- - mantenimiento_estructuras(): estructuras con RD, fecha de RD, última medición y próxima (cada 2 años).
+-- - mantenimiento_estructuras(): estructuras con RD, fecha de RD, última medición y próxima inspección (cada 3 años; parte46 la reemplaza).
 -- Se puede correr más de una vez.
 
 -- 1) Sector y jefe
@@ -139,7 +139,7 @@ BEGIN
          e.director_obra::text, e.candado::text, e.lat::double precision, e.lon::double precision,
          e.fecha_fin::date, rd.fecha_real,
          coalesce(m.obra, 0)::integer, coalesce(m.mant, 0)::integer, m.ultima,
-         (greatest(rd.fecha_real, m.ultima_mant) + interval '2 years')::date
+         (greatest(rd.fecha_real, m.ultima_mant) + interval '3 years')::date
   FROM public.v_estructuras e
   LEFT JOIN LATERAL (SELECT h.fecha_real FROM public.hitos h
                      WHERE h.estructura_id = e.id AND h.nombre = 'Recepción definitiva' ORDER BY h.id LIMIT 1) rd ON true

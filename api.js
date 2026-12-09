@@ -234,14 +234,14 @@ async function crearNeon() {
         ? "FALTA_MANTENIMIENTO" : "Mantenimiento: " + error.message);
       return data || [];
     },
-    // Mantenimientos realizados (sql/parte46): el pendiente se calcula, al confirmarlo se agrega una fila
+    // Inspecciones realizadas (sql/parte46): la pendiente se calcula, al confirmarla se agrega una fila
     async mantenimientos(estructuraId) {
       const { data, error } = await neon.from("mantenimientos").select("*").eq("estructura_id", estructuraId).order("fecha", { ascending: false });
       if (error) throw new Error(/mantenimientos|schema cache|could not find|does not exist/i.test(error.message) ? "FALTA_PARTE46" : error.message);
       return data || [];
     },
     async mantRealizado(estructuraId, fecha, prevista) {
-      chequear(await neon.rpc("mant_realizado", { p_estructura: estructuraId, p_fecha: fecha, p_prevista: prevista || null }), "Confirmar mantenimiento");
+      chequear(await neon.rpc("mant_realizado", { p_estructura: estructuraId, p_fecha: fecha, p_prevista: prevista || null }), "Confirmar inspección");
     },
     async mantDeshacer(id) { chequear(await neon.rpc("mant_deshacer", { p_id: id }), "Deshacer mantenimiento"); },
     async mantPlanos(estructuraId, url) {
@@ -370,8 +370,8 @@ function crearDemo() {
     E(14, "PDE", "FIN", 6, -34.95, -54.95, { ...fin(1000), recepcion: "RD", nombre: "Punta del Este" }),
   ];
   // fecha de la recepción definitiva de las de mantenimiento (MRJ sin fecha cargada)
-  const rdDemo = { 11: dia(-1400), 12: dia(-640), 13: dia(-900), 14: dia(-300) };
-  // mantenimientos realizados: RVA tuvo uno hace 2 meses (queda al día)
+  const rdDemo = { 11: dia(-1400), 12: dia(-1000), 13: dia(-900), 14: dia(-300) };
+  // inspecciones realizadas: RVA tuvo una hace 2 meses (queda al día)
   const mantsDemo = [{ id: 1, estructura_id: 13, fecha: dia(-60), fecha_prevista: dia(-170), autor: "Marta (mantenimiento)", autor_id: "u-marta" }];
   let mid = 2;
   const obr = [
@@ -519,7 +519,7 @@ function crearDemo() {
     async borrarMedicion(id) { await espera(); const i = mediciones.findIndex((x) => x.id === id); if (i >= 0) mediciones.splice(i, 1); },
     async mantenimiento() {
       await espera();
-      const sumar2 = (f) => { const d = new Date(f + "T12:00:00"); d.setFullYear(d.getFullYear() + 2); return d.toISOString().slice(0, 10); };
+      const sumar3 = (f) => { const d = new Date(f + "T12:00:00"); d.setFullYear(d.getFullYear() + 3); return d.toISOString().slice(0, 10); };
       return est.filter((o) => o.recepcion === "RD").map((o) => {
         const ms = mediciones.filter((m) => m.estructura_id === o.id), mant = ms.filter((m) => m.origen === "mantenimiento");
         const ultima = ms.map((m) => m.fecha).sort().pop() || null;
@@ -528,14 +528,14 @@ function crearDemo() {
         return { id: o.id, codigo: o.codigo, nombre: o.nombre || null, estructura: o.estructura, licitacion: o.licitacion, anio: String(o.anio),
           director_obra: o.director_obra, candado: o.candado || null, lat: o.lat, lon: o.lon, fecha_fin: o.fecha_fin, fecha_rd: rdDemo[o.id] || null,
           planos: o.planos || null, mediciones_obra: ms.length - mant.length, mediciones_mant: mant.length, ultima_medicion: ultima,
-          mantenimientos: hechos.length, ultimo_mantenimiento: ultMant, proxima_medicion: base ? sumar2(base) : null };
+          mantenimientos: hechos.length, ultimo_mantenimiento: ultMant, proxima_medicion: base ? sumar3(base) : null };
       });
     },
     async mantFechaRD(id, f) { await espera(); if (f) rdDemo[id] = f; else delete rdDemo[id]; },
     async mantenimientos(id) { await espera(); return structuredClone(mantsDemo.filter((x) => x.estructura_id === id)).sort((a, b) => b.fecha.localeCompare(a.fecha)); },
     async mantRealizado(id, f, prev) {
       await espera();
-      if (!f || f > dia(0)) throw new Error("La fecha del mantenimiento no puede ser futura");
+      if (!f || f > dia(0)) throw new Error("La fecha de la inspección no puede ser futura");
       mantsDemo.push({ id: mid++, estructura_id: id, fecha: f, fecha_prevista: prev || null, autor: yo.nombre, autor_id: "demo" });
     },
     async mantDeshacer(mantId) { await espera(); const i = mantsDemo.findIndex((x) => x.id === mantId); if (i >= 0) mantsDemo.splice(i, 1); },
