@@ -605,7 +605,19 @@ body.con-medicion { overflow: hidden; }
 .med-cargas-caja { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .med-cargas { min-width: 560px; }
 .med-cargas td:first-child input { min-width: 10.5em; }
-.med-cargas td:nth-child(4) input { min-width: 10em; }
+.med-cargas td:nth-child(5) input { min-width: 10em; }
+.med-cargas td:nth-child(2) input, .med-cargas td:nth-child(3) input, .med-cargas td:nth-child(4) input { min-width: 4.5em; }
+.tabla-cargas { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabla-cargas th, .tabla-cargas td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--linea); }
+.tabla-cargas td:nth-child(n+5), .tabla-cargas th:nth-child(n+5) { text-align: right; white-space: nowrap; }
+.tabla-cmp td:nth-child(n+2), .tabla-cmp th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.tabla-cargas tfoot td, .tabla-cargas tr.total td { font-weight: 600; border-top: 1px solid var(--tinta-suave); }
+.tabla-cargas .falta { color: var(--tinta-suave); font-style: italic; }
+.cmp-mal { color: #e5866f; font-weight: 600; }
+.cmp-bien { color: #7cc59a; }
+.cargas-perfil { display: grid; gap: 4px; margin: 4px 0; }
+.cargas-acciones { margin: 10px 0 4px; }
+.herramientas { flex-wrap: wrap; }
 .med-vacio { padding: 24px 6px; }
 .med-esquema { display: flex; justify-content: center; gap: 16px; margin-bottom: 4px; }
 .med-planta { width: 104px; height: 104px; }

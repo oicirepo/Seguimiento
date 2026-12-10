@@ -244,6 +244,16 @@ async function crearNeon() {
       chequear(await neon.rpc("mant_realizado", { p_estructura: estructuraId, p_fecha: fecha, p_prevista: prevista || null }), "Confirmar inspección");
     },
     async mantDeshacer(id) { chequear(await neon.rpc("mant_deshacer", { p_id: id }), "Deshacer mantenimiento"); },
+    // Cargas reales de cada estructura (sql/parte50): se comparan con las previstas del perfil
+    async cargasReales(estructuraId) {
+      const { data, error } = await neon.rpc("cargas_reales_de", { p_estructura: estructuraId });
+      if (error) throw new Error(/cargas_reales|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE50" : error.message);
+      return (Array.isArray(data) ? data[0] : data) || { cargas: [] };
+    },
+    async guardarCargasReales(estructuraId, cargas) {
+      const { error } = await neon.rpc("guardar_cargas_reales", { p_estructura: estructuraId, p_cargas: cargas });
+      if (error) throw new Error(/cargas_reales|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE50" : error.message);
+    },
     async mantPlanos(estructuraId, url) {
       chequear(await neon.rpc("mant_planos", { p_estructura: estructuraId, p_url: url || null }), "Enlace de planos");
     },
@@ -419,6 +429,7 @@ function crearDemo() {
   const mediciones = [medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a1", 13, "verticalidad_mastil", dia(-950), "obra"),
     medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a2", 13, "verticalidad_mastil", dia(-60), "mantenimiento")];
   const perfilesDemo = structuredClone(PERFILES_BASE);
+  const cargasDemo = {};
   let hid = 1, cid = 1;
   const hitos = [], cuaderno = [];
   for (const [tipo, lista] of [["estructura", est], ["obra", obr]]) {
@@ -539,6 +550,8 @@ function crearDemo() {
       mantsDemo.push({ id: mid++, estructura_id: id, fecha: f, fecha_prevista: prev || null, autor: yo.nombre, autor_id: "demo" });
     },
     async mantDeshacer(mantId) { await espera(); const i = mantsDemo.findIndex((x) => x.id === mantId); if (i >= 0) mantsDemo.splice(i, 1); },
+    async cargasReales(id) { await espera(); return structuredClone(cargasDemo[id] || { cargas: [] }); },
+    async guardarCargasReales(id, cargas) { await espera(); cargasDemo[id] = { cargas: structuredClone(cargas), autor: yo.nombre, modificado: new Date().toISOString() }; },
     async mantPlanos(id, url) {
       await espera();
       if (url && !/^https?:\/\//i.test(url)) throw new Error("El enlace tiene que empezar con http:// o https://");

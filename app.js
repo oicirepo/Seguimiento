@@ -6641,10 +6641,14 @@ function quitarBorrador(id) { const t = leerBorradores(); delete t[id]; escribir
 function herramientasHtml(tipo, o) {
   if (tipo !== "estructura") return "";
   const b = (t, txt) => `<button class="herramienta" type="button" data-medir="${t}">${ICONO.medir}<span>${txt}</span></button>`;
+  const cargas = S.modo === "mant"
+    ? `<button class="herramienta" type="button" data-cargas="reales">${ICONO_CARGAS}<span>Cargas reales</span></button>`
+    : `<button class="herramienta" type="button" data-cargas="previstas">${ICONO_CARGAS}<span>Cargas previstas</span></button>`;
   return `<div class="herramientas">${tipoEstructura(o) === "monopolo" ? b("verticalidad_monopolo", "Verticalidad")
-    : b("verticalidad_mastil", "Verticalidad") + b("tension_riendas", "Tensión de riendas")}</div>`;
+    : b("verticalidad_mastil", "Verticalidad") + b("tension_riendas", "Tensión de riendas")}${cargas}</div>`;
 }
 function enlazarHerramientas(ficha, tipo, o) {
+  ficha.querySelectorAll("[data-cargas]").forEach((b) => (b.onclick = () => abrirCargas(o, b.dataset.cargas)));
   const botones = [...ficha.querySelectorAll("[data-medir]")];
   botones.forEach((b) => (b.onclick = () => abrirMediciones(o, b.dataset.medir)));
   if (!botones.length) return;
@@ -6662,6 +6666,124 @@ function enlazarHerramientas(ficha, tipo, o) {
   };
   revisar();
   MD.revisarHerramientas = () => botones[0].isConnected && revisar();   // al cerrar las mediciones (pudo cargar o borrar)
+}
+
+// ---- cargas previstas (del perfil) y cargas reales (de la estructura), con la comparación por peso
+const ICONO_CARGAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M12 6l-5 2v4l5-2M12 6l5 2v4l-5-2M12 14l-3 1.2v2.6l3-1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+const kg = (v) => `${numero(v, 0)} kg`;
+const numCarga = (v) => { const n = numeroCampo(v); return n == null || isNaN(n) ? null : n; };
+// el perfil de la estructura: el de su última medición; si no tiene, el de su licitación y altura
+async function perfilDeEstructura(o) {
+  const perfiles = await cargarPerfiles();
+  let ms = [];
+  try { ms = await S.api.mediciones(o.id); } catch (e) { /* sin mediciones a mano */ }
+  const ult = [...ms].sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))).find((m) => perfiles.some((p) => p.id === m.datos?.perfil_id));
+  if (ult) return { perfil: perfiles.find((p) => p.id === ult.datos.perfil_id), por: "el de su última medición" };
+  const sug = perfilSugerido(o, perfiles, "basica");
+  const lic = normal(o.licitacion), conLic = sug && lic && licitacionesDe(sug).includes(lic);
+  return { perfil: sug, por: !sug ? "" : conLic ? "el de su licitación y altura"
+    : `el de su altura${o.licitacion ? ` (ningún perfil tiene la licitación ${o.licitacion})` : ""}` };
+}
+// totales por altura: cantidad de antenas y peso (si alguna fila no tiene peso, queda marcado)
+function totalesCargas(filas) {
+  const t = new Map();
+  for (const c of filas || []) {
+    const h = numCarga(c.altura), n = numCarga(c.cantidad) ?? 0, pu = numCarga(c.peso);
+    if (!String(c.antena || "").trim() && !String(c.comentario || "").trim()) continue;
+    const k = h == null ? "—" : String(Math.round(h * 10) / 10);
+    const x = t.get(k) || { h, antenas: 0, peso: 0, sinPeso: 0 };
+    x.antenas += n; if (pu == null) x.sinPeso++; else x.peso += pu * n;
+    t.set(k, x);
+  }
+  return t;
+}
+function tablaPrevistasHtml(filas) {
+  if (!filas?.length) return `<p class="nota">Este perfil no tiene cargas previstas. Se cargan en Perfiles.</p>`;
+  const orden = [...filas].sort((a, b) => (numCarga(b.altura) ?? -1) - (numCarga(a.altura) ?? -1));
+  const tot = [...totalesCargas(filas).values()];
+  const peso = tot.reduce((a, x) => a + x.peso, 0), sin = tot.reduce((a, x) => a + x.sinPeso, 0), ant = tot.reduce((a, x) => a + x.antenas, 0);
+  return `<div class="med-cargas-caja"><table class="med-geo tabla-cargas"><thead><tr><th>Altura (m)</th><th>Antena</th><th>Cant.</th><th>Medidas (mm) o comentario</th><th>Peso unit.</th><th>Peso total</th></tr></thead><tbody>
+    ${orden.map((c) => { const pu = numCarga(c.peso), n = numCarga(c.cantidad) ?? 0;
+      return `<tr><td>${esc(c.altura ?? "")}</td><td>${esc(c.antena || "")}</td><td>${esc(c.cantidad ?? "")}</td><td>${esc(c.comentario || "")}</td>
+        <td>${pu == null ? '<span class="falta">sin peso</span>' : kg(pu)}</td><td>${pu == null ? "—" : kg(pu * n)}</td></tr>`; }).join("")}
+    </tbody><tfoot><tr><td colspan="2">Total</td><td>${numero(ant, 0)}</td><td></td><td></td><td>${kg(peso)}${sin ? " *" : ""}</td></tr></tfoot></table></div>
+    ${sin ? `<p class="nota">* ${sin === 1 ? "Una fila no tiene" : `${sin} filas no tienen`} peso: el total no las cuenta. El peso de cada antena se carga en el perfil.</p>` : ""}`;
+}
+function comparacionHtml(previstas, reales) {
+  const P = totalesCargas(previstas), R = totalesCargas(reales);
+  if (!R.size) return `<p class="nota">Cuando cargues las cargas reales, acá se comparan por peso con las previstas.</p>`;
+  const claves = [...new Set([...P.keys(), ...R.keys()])].sort((a, b) => (Number(b) || -1) - (Number(a) || -1));
+  const fila = (etq, p, r, total) => {
+    const faltaP = !p || p.sinPeso > 0, faltaR = !r || r.sinPeso > 0;
+    const pp = p?.peso || 0, rp = r?.peso || 0, dif = rp - pp;
+    const estado = !p ? '<span class="cmp-mal">no prevista</span>'
+      : faltaP || faltaR ? '<span class="falta">faltan pesos</span>'
+      : dif > 0 ? `<span class="cmp-mal">supera ${pp ? numero((dif / pp) * 100, 0) + " %" : ""}</span>` : `<span class="cmp-bien">dentro (${pp ? numero((rp / pp) * 100, 0) : 0} %)</span>`;
+    return `<tr${total ? ' class="total"' : ""}><td>${etq}</td><td>${p ? numero(p.antenas, 0) : "—"} / ${r ? numero(r.antenas, 0) : "—"}</td>
+      <td>${p ? kg(pp) + (p.sinPeso ? " *" : "") : "—"}</td><td>${r ? kg(rp) + (r.sinPeso ? " *" : "") : "—"}</td><td>${p && r ? (dif > 0 ? "+" : "") + kg(dif) : "—"}</td><td>${estado}</td></tr>`;
+  };
+  const suma = (m) => { const v = [...m.values()]; return v.length ? { antenas: v.reduce((a, x) => a + x.antenas, 0), peso: v.reduce((a, x) => a + x.peso, 0), sinPeso: v.reduce((a, x) => a + x.sinPeso, 0) } : null; };
+  return `<div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-cmp"><thead><tr><th>Altura (m)</th><th>Antenas prev. / reales</th><th>Peso previsto</th><th>Peso real</th><th>Diferencia</th><th></th></tr></thead><tbody>
+    ${claves.map((k) => fila(k, P.get(k), R.get(k))).join("")}</tbody><tfoot>${fila("Total", suma(P), suma(R), true)}</tfoot></table></div>
+    <p class="nota">Se compara el peso (peso unitario × cantidad) a cada altura. * Hay filas sin peso: no se cuentan.</p>`;
+}
+async function abrirCargas(o, cual) {
+  const p = pantallaMedicion(), reales = cual === "reales";
+  const titulo = `${reales ? "Cargas reales" : "Cargas previstas"} · ${esc(o.codigo)}`;
+  p.innerHTML = `${barraMed(titulo, "Volver")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  p.querySelector("[data-volver]").onclick = cerrarMedicion;
+  const [{ perfil, por }, real] = await Promise.all([perfilDeEstructura(o),
+    reales ? S.api.cargasReales(o.id).catch((e) => ({ error: e.message })) : null]);
+  if (!p.isConnected || p.hidden) return;
+  const perfiles = (MD.perfiles || []).filter((x) => x.tipo === tipoEstructura(o));
+  const C = { perfil, lista: structuredClone(real?.cargas || []), cambios: false };
+  const puede = reales && editorMant() && !real?.error;
+  const dis = puede ? "" : "disabled";
+  const elegir = () => `<label class="cargas-perfil">Perfil${perfiles.length ? `<select id="cg-perfil">${perfiles.map((x) => `<option value="${esc(x.id)}" ${x.id === C.perfil?.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}${C.perfil ? "" : '<option value="" selected>— sin perfil —</option>'}</select>` : " <b>no hay perfiles de este tipo</b>"}</label>
+    <p class="nota">${C.perfil && por && C.perfil === perfil ? `Es ${por}.` : C.perfil ? "Elegido a mano (solo para ver; no se guarda)." : "Esta estructura no tiene perfil: elegí uno para ver sus cargas."}${editorObra() || editorMant() ? ' <button type="button" class="enlace" id="cg-perfiles">Editar perfiles</button>' : ""}</p>`;
+  const pintar = () => {
+    const prev = C.perfil?.datos?.cargas || [];
+    const cuerpo = !reales ? `${elegir()}${tablaPrevistasHtml(prev)}`
+      : real?.error ? `<p class="error">${real.error === "FALTA_PARTE50" ? "Para guardar las cargas reales falta preparar la base (db/esquema.sql)." : esc(real.error)}</p>`
+      : `<p class="nota">Antenas que la estructura tiene instaladas hoy.${real?.autor ? ` Última modificación: ${esc(real.autor)}${real.modificado ? `, ${fecha(String(real.modificado).slice(0, 10))}` : ""}.` : ""}</p>
+        ${tablaCargas(C.lista, dis, "Todavía no tiene cargas reales cargadas.")}
+        ${puede ? `<div class="dos cargas-acciones"><button class="boton" type="button" id="cg-copiar" ${prev.length ? "" : "disabled"}>Empezar con las previstas</button><button class="boton boton-primario" type="button" id="cg-guardar">Guardar</button></div>` : ""}
+        ${puede ? "" : '<p class="nota">Solo lectura: las cargas reales las cambian los editores de mantenimiento.</p>'}
+        <h3>Comparación con las previstas</h3>${elegir()}<div id="cg-cmp">${comparacionHtml(prev, C.lista)}</div>`;
+    p.querySelector(".med-cuerpo").innerHTML = cuerpo;
+    enlazar();
+  };
+  const cmp = () => { const el = $("#cg-cmp", p); if (el) el.innerHTML = comparacionHtml(C.perfil?.datos?.cargas || [], C.lista); };
+  const enlazar = () => {
+    $("#cg-perfil", p)?.addEventListener("change", (e) => { C.perfil = MD.perfiles.find((x) => x.id === e.target.value) || null; guardarFoco(); });
+    $("#cg-perfiles", p)?.addEventListener("click", () => abrirPerfiles(tipoEstructura(o), () => abrirCargas(o, cual)));
+    p.querySelectorAll("[data-fila]").forEach((i) => (i.oninput = () => { const [, n, k] = i.dataset.fila.split(":"); C.lista[Number(n)][k] = i.value; C.cambios = true; cmp(); }));
+    p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => { C.lista.push({ antena: "", altura: C.lista.at(-1)?.altura ?? "", cantidad: "", peso: "", comentario: "" }); C.cambios = true; pintar(); enfocarFilaNueva(p, "cargas"); }));
+    p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => { C.lista.splice(Number(b.dataset.quitar.split(":")[1]), 1); C.cambios = true; pintar(); }));
+    $("#cg-copiar", p)?.addEventListener("click", () => {
+      if (C.lista.length && !confirm("¿Reemplazar las cargas reales de la tabla por las previstas del perfil?")) return;
+      C.lista = structuredClone(C.perfil?.datos?.cargas || []); C.cambios = true; pintar();
+    });
+    $("#cg-guardar", p)?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      const limpio = (v) => { const n = numCarga(v); return n == null ? (String(v ?? "").trim() === "" ? "" : v) : n; };
+      const lista = C.lista.filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
+        .map((c) => ({ antena: String(c.antena || "").trim(), altura: limpio(c.altura), cantidad: limpio(c.cantidad), peso: limpio(c.peso), comentario: String(c.comentario || "").trim() }));
+      b.disabled = true; b.textContent = "Guardando…";
+      try {
+        await S.api.guardarCargasReales(o.id, lista);
+        aviso("Cargas reales guardadas"); C.cambios = false;
+        abrirCargas(o, cual);
+      } catch (e) {
+        aviso(e.message === "FALTA_PARTE50" ? "Falta preparar la base para las cargas reales." : sinRed(e) ? "Sin conexión: las cargas reales se guardan con señal." : e.message, true, 9000);
+        b.disabled = false; b.textContent = "Guardar";
+      }
+    });
+  };
+  // al cambiar el perfil se vuelve a pintar sin perder lo que se estaba escribiendo
+  const guardarFoco = () => pintar();
+  p.querySelector("[data-volver]").onclick = () => { if (C.cambios && !confirm("Hay cambios sin guardar en las cargas reales. ¿Salir igual?")) return; cerrarMedicion(); };
+  pintar();
 }
 
 // ---- pantalla completa
@@ -7377,12 +7499,12 @@ function perfilDesdeMedicion(m) {
 }
 // ---- cargas previstas del modelo (las mismas columnas que la carga prevista del ART)
 const ANTENAS_ART = ["CELULAR SECTORIAL", "RADIOS", "GRID (0.60M)", "GRID (2,0m)", "ESTANDAR 4FT (1,2M)", "ESTANDAR 7FT (2,1M)"];
-const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], ["cantidad", "Cantidad"], ["comentario", "Medidas (mm) o comentario", "text"]];
-function tablaCargas(filas, dis) {
+const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], ["cantidad", "Cantidad"], ["peso", "Peso unit. (kg)"], ["comentario", "Medidas (mm) o comentario", "text"]];
+function tablaCargas(filas, dis, vacio = "Todavía no tiene cargas previstas.") {
   const antenas = [...new Set([...ANTENAS_ART, ...(MD.perfiles || []).flatMap((p) => (p.datos?.cargas || []).map((c) => String(c.antena || "").trim())), ...filas.map((c) => String(c.antena || "").trim())].filter(Boolean))];
   const cuerpo = filas.length ? filas.map((f, i) => `<tr>${COLS_CARGAS.map(([k, t, tipo]) => `<td><input ${tipo === "antena" ? 'list="lista-antenas" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="cargas:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`).join("")}
       <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="cargas:${i}" aria-label="Quitar la carga ${i + 1}">✕</button>`}</td></tr>`).join("")
-    : `<tr><td colspan="${COLS_CARGAS.length + 1}" class="nota">Todavía no tiene cargas previstas.</td></tr>`;
+    : `<tr><td colspan="${COLS_CARGAS.length + 1}" class="nota">${vacio}</td></tr>`;
   return `<div class="med-cargas-caja"><table class="med-geo med-cargas" data-tabla="cargas"><thead><tr>${COLS_CARGAS.map(([, t]) => `<th>${t}</th>`).join("")}<th></th></tr></thead><tbody>${cuerpo}</tbody></table></div>
     <datalist id="lista-antenas">${antenas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     ${dis ? "" : `<button type="button" class="boton boton-chico" data-agregar="cargas">+ Agregar carga</button>`}`;
@@ -7439,7 +7561,7 @@ function editarPerfil(pf, volver) {
     const limpio = (v) => (v === "" || v == null ? "" : isNaN(numeroCampo(v)) ? v : numeroCampo(v));
     const datos = structuredClone(d);
     datos.altura_m = limpio(datos.altura_m);
-    for (const c of ["tramos", "niveles", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad"]) if (k in f) f[k] = limpio(f[k]); });
+    for (const c of ["tramos", "niveles", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad", "peso"]) if (k in f) f[k] = limpio(f[k]); });
     // una carga sin antena ni medidas no se guarda (el nombre de la antena queda tal cual, como en el ART)
     datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
       .map((c) => ({ ...c, antena: String(c.antena || "").trim(), comentario: String(c.comentario || "").trim() }));
