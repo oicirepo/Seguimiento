@@ -615,9 +615,35 @@ body.con-medicion { overflow: hidden; }
 .tabla-cargas .falta { color: var(--tinta-suave); font-style: italic; }
 .cmp-mal { color: #e5866f; font-weight: 600; }
 .cmp-bien { color: #7cc59a; }
-.cargas-perfil { display: grid; gap: 4px; margin: 4px 0; }
+.cargas-perfil { display: grid; gap: 4px; margin: 4px 0; min-width: 0; }
+.cargas-perfil select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .cargas-acciones { margin: 10px 0 4px; }
 .herramientas { flex-wrap: wrap; }
+.tabla-obj td small { display: block; color: var(--tinta-suave); font-size: 12px; }
+.tabla-obj td:nth-child(n+3), .tabla-obj th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+.tabla-obj tr.ob-pend td { opacity: .7; }
+.ob-estado { font-size: 12px; color: #e0b35a; white-space: nowrap; }
+.ob-empresa { margin: 14px 0 4px; font-size: 15px; }
+.ob-empresa small { color: var(--tinta-suave); font-weight: 400; }
+.ob-pendientes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ob-pendientes li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #6b5a2e; border-radius: 10px; background: rgba(224,179,90,.08); }
+.ob-pendientes small { color: var(--tinta-suave); }
+.ob-botones { display: flex; gap: 6px; flex-shrink: 0; }
+.ob-form .tres, #cat-form .tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ob-form .dos, .ob-form .tres, #cat-form .dos, #cat-form .tres { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+.ob-form .tres, #cat-form .tres { --cols: 3; }
+.ob-form label, #cat-form label { min-width: 0; }
+.ob-form input, .ob-form select, #cat-form input, #cat-form select { width: 100%; min-width: 0; box-sizing: border-box; }
+.ob-registro { margin-top: 14px; }
+.ob-registro summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ob-registro ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.ob-registro small { color: var(--tinta-suave); }
+.ob-nuevo { margin: 6px 0 12px; }
+.ob-nuevo summary { list-style: none; display: inline-block; }
+.ob-nuevo summary::-webkit-details-marker { display: none; }
+.cat-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 10px; background: var(--superficie); }
+.cat-item > span { display: grid; gap: 3px; }
+.cat-item small { color: var(--tinta-suave); }
 .med-vacio { padding: 24px 6px; }
 .med-esquema { display: flex; justify-content: center; gap: 16px; margin-bottom: 4px; }
 .med-planta { width: 104px; height: 104px; }

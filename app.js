@@ -6671,6 +6671,7 @@ function enlazarHerramientas(ficha, tipo, o) {
 // ---- cargas previstas (del perfil) y cargas reales (de la estructura), con la comparación por peso
 const ICONO_CARGAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M12 6l-5 2v4l5-2M12 6l5 2v4l-5-2M12 14l-3 1.2v2.6l3-1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
 const kg = (v) => `${numero(v, 0)} kg`;
+const pesoTxt = (v) => `${numero(Number(v), Number.isInteger(Number(v)) ? 0 : 1)} kg`;
 const numCarga = (v) => { const n = numeroCampo(v); return n == null || isNaN(n) ? null : n; };
 // el perfil de la estructura: el de su última medición; si no tiene, el de su licitación y altura
 async function perfilDeEstructura(o) {
@@ -6728,62 +6729,201 @@ function comparacionHtml(previstas, reales) {
     <p class="nota">Se compara el peso (peso unitario × cantidad) a cada altura. * Hay filas sin peso: no se cuentan.</p>`;
 }
 async function abrirCargas(o, cual) {
-  const p = pantallaMedicion(), reales = cual === "reales";
-  const titulo = `${reales ? "Cargas reales" : "Cargas previstas"} · ${esc(o.codigo)}`;
-  p.innerHTML = `${barraMed(titulo, "Volver")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  if (cual === "reales") return abrirObjetos(o);
+  const p = pantallaMedicion();
+  p.innerHTML = `${barraMed(`Cargas previstas · ${esc(o.codigo)}`, "Volver")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
   p.querySelector("[data-volver]").onclick = cerrarMedicion;
-  const [{ perfil, por }, real] = await Promise.all([perfilDeEstructura(o),
-    reales ? S.api.cargasReales(o.id).catch((e) => ({ error: e.message })) : null]);
-  if (!p.isConnected || p.hidden) return;
-  const perfiles = (MD.perfiles || []).filter((x) => x.tipo === tipoEstructura(o));
-  const C = { perfil, lista: structuredClone(real?.cargas || []), cambios: false };
-  const puede = reales && editorMant() && !real?.error;
-  const dis = puede ? "" : "disabled";
-  const elegir = () => `<label class="cargas-perfil">Perfil${perfiles.length ? `<select id="cg-perfil">${perfiles.map((x) => `<option value="${esc(x.id)}" ${x.id === C.perfil?.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}${C.perfil ? "" : '<option value="" selected>— sin perfil —</option>'}</select>` : " <b>no hay perfiles de este tipo</b>"}</label>
-    <p class="nota">${C.perfil && por && C.perfil === perfil ? `Es ${por}.` : C.perfil ? "Elegido a mano (solo para ver; no se guarda)." : "Esta estructura no tiene perfil: elegí uno para ver sus cargas."}${editorObra() || editorMant() ? ' <button type="button" class="enlace" id="cg-perfiles">Editar perfiles</button>' : ""}</p>`;
+  const { perfil, por } = await perfilDeEstructura(o);
+  if (p.hidden) return;
+  const C = { perfil };
   const pintar = () => {
-    const prev = C.perfil?.datos?.cargas || [];
-    const cuerpo = !reales ? `${elegir()}${tablaPrevistasHtml(prev)}`
-      : real?.error ? `<p class="error">${real.error === "FALTA_PARTE50" ? "Para guardar las cargas reales falta preparar la base (db/esquema.sql)." : esc(real.error)}</p>`
-      : `<p class="nota">Antenas que la estructura tiene instaladas hoy.${real?.autor ? ` Última modificación: ${esc(real.autor)}${real.modificado ? `, ${fecha(String(real.modificado).slice(0, 10))}` : ""}.` : ""}</p>
-        ${tablaCargas(C.lista, dis, "Todavía no tiene cargas reales cargadas.")}
-        ${puede ? `<div class="dos cargas-acciones"><button class="boton" type="button" id="cg-copiar" ${prev.length ? "" : "disabled"}>Empezar con las previstas</button><button class="boton boton-primario" type="button" id="cg-guardar">Guardar</button></div>` : ""}
-        ${puede ? "" : '<p class="nota">Solo lectura: las cargas reales las cambian los editores de mantenimiento.</p>'}
-        <h3>Comparación con las previstas</h3>${elegir()}<div id="cg-cmp">${comparacionHtml(prev, C.lista)}</div>`;
-    p.querySelector(".med-cuerpo").innerHTML = cuerpo;
+    p.querySelector(".med-cuerpo").innerHTML = `${elegirPerfilHtml(o, C.perfil, perfil, por)}${tablaPrevistasHtml(C.perfil?.datos?.cargas || [])}`;
+    enlazarElegirPerfil(p, o, C, pintar, () => abrirCargas(o, cual));
+  };
+  pintar();
+}
+// selector del perfil con que se comparan (solo para ver: no se guarda)
+function elegirPerfilHtml(o, actual, propio, por) {
+  const perfiles = (MD.perfiles || []).filter((x) => x.tipo === tipoEstructura(o));
+  return `<label class="cargas-perfil">Perfil${perfiles.length ? `<select id="cg-perfil">${perfiles.map((x) => `<option value="${esc(x.id)}" ${x.id === actual?.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}${actual ? "" : '<option value="" selected>— sin perfil —</option>'}</select>` : " <b>no hay perfiles de este tipo</b>"}</label>
+    <p class="nota">${actual && por && actual === propio ? `Es ${por}.` : actual ? "Elegido a mano (solo para ver; no se guarda)." : "Esta estructura no tiene perfil: elegí uno para ver sus cargas."}${editorObra() || editorMant() ? ' <button type="button" class="enlace" id="cg-perfiles">Editar perfiles</button>' : ""}</p>`;
+}
+function enlazarElegirPerfil(p, o, C, pintar, volver) {
+  $("#cg-perfil", p)?.addEventListener("change", (e) => { C.perfil = MD.perfiles.find((x) => x.id === e.target.value) || null; pintar(); });
+  $("#cg-perfiles", p)?.addEventListener("click", () => abrirPerfiles(tipoEstructura(o), volver));
+}
+
+// ---- cargas reales: los objetos instalados en la estructura (cositio y Antel), con propuestas y registro
+const EMPRESAS_BASE = ["Antel", "Tigo", "Claro"];
+const TIPOS_OBJETO = ["Antena", "RRU", "AAU", "Radioenlace", "Cámara", "Otro"];
+const ACCIONES_OBJ = {
+  instalar: "instaló", retirar: "retiró", proponer_instalar: "propuso instalar", proponer_retiro: "propuso retirar",
+  aprobar_instalacion: "aprobó instalar", rechazar_instalacion: "rechazó instalar", aprobar_retiro: "aprobó retirar",
+  rechazar_retiro: "rechazó retirar", cancelar_propuesta: "canceló la propuesta de", catalogo_crear: "agregó al catálogo", catalogo_eliminar: "eliminó del catálogo",
+};
+const esAntel = (e) => String(e || "").trim().toUpperCase() === "ANTEL";
+const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); return isNaN(d) ? String(v) : `${fecha(d.toISOString().slice(0, 10))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const objComoCarga = (x) => ({ antena: x.nombre, altura: x.altura, cantidad: x.cantidad, peso: x.peso, comentario: x.medidas });
+const medidasCat = (c) => c ? (c.dimensiones || (c.diametro_cm ? `Ø ${numero(c.diametro_cm, 0)} cm` : "")) : "";
+async function abrirObjetos(o) {
+  const p = pantallaMedicion();
+  p.innerHTML = `${barraMed(`Cargas reales · ${esc(o.codigo)}`, "Volver", `<button class="boton boton-chico" type="button" id="ob-catalogo">Catálogo</button>`)}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  p.querySelector("[data-volver]").onclick = cerrarMedicion;
+  $("#ob-catalogo", p).onclick = () => abrirCatalogo(() => abrirObjetos(o));
+  let datos, cat;
+  const [{ perfil, por }] = await Promise.all([perfilDeEstructura(o),
+    S.api.objetos(o.id).then((d) => (datos = d)).catch((e) => (datos = { error: e.message })),
+    S.api.catalogo().then((c) => (cat = c)).catch(() => (cat = []))]);
+  if (p.hidden) return;
+  const cuerpo = p.querySelector(".med-cuerpo");
+  if (datos.error) {
+    cuerpo.innerHTML = `<p class="error">${datos.error === "FALTA_PARTE51" ? "Para las cargas reales falta preparar la base (db/esquema.sql)." : esc(datos.error)}</p>`;
+    return;
+  }
+  const oficina = !!datos.oficina, yo = datos.yo || S.perfil?.nombre || "";
+  const objs = datos.objetos || [];
+  const instalados = objs.filter((x) => x.estado === "instalado" || x.estado === "retiro_propuesto");
+  const pendientes = objs.filter((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto");
+  const C = { perfil, empresa: oficina ? "" : "Antel" };
+  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.map((c) => c.empresa), ...objs.map((x) => x.empresa)].filter(Boolean))];
+  const desc = (x) => `${numero(Number(x.cantidad) || 0, 0)} × ${esc(x.nombre)}${x.altura != null && x.altura !== "" ? ` a ${numero(Number(x.altura), Number.isInteger(Number(x.altura)) ? 0 : 1)} m` : ""}`;
+  const filaInst = (x) => {
+    const pt = x.peso != null && x.peso !== "" ? Number(x.peso) * (Number(x.cantidad) || 0) : null;
+    const accion = x.estado === "retiro_propuesto" ? `<span class="ob-estado">retiro propuesto</span>`
+      : oficina ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Retirar</button>`
+      : esAntel(x.empresa) ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Proponer retiro</button>` : "";
+    return `<tr${x.estado === "retiro_propuesto" ? ' class="ob-pend"' : ""}><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${x.medidas ? `<small>${esc(x.medidas)}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
+      <td>${x.peso != null && x.peso !== "" ? pesoTxt(x.peso) : '<span class="falta">sin peso</span>'}</td><td>${pt == null ? "—" : kg(pt)}</td>
+      <td><small>${esc(x.cargado_por || "")}${x.cargado ? `<br>${fecha(String(x.cargado).slice(0, 10))}` : ""}</small></td><td>${accion}</td></tr>`;
+  };
+  const porEmpresa = (lista) => {
+    const g = new Map();
+    for (const x of lista) { if (!g.has(x.empresa)) g.set(x.empresa, []); g.get(x.empresa).push(x); }
+    return [...g.entries()].sort(([a], [b]) => (esAntel(b) - esAntel(a)) || a.localeCompare(b, "es"));
+  };
+  const pintar = () => {
+    const cmpReal = instalados.map(objComoCarga), cmpProp = [...instalados.filter((x) => x.estado !== "retiro_propuesto"), ...objs.filter((x) => x.estado === "propuesto")].map(objComoCarga);
+    const catEmp = cat.filter((c) => !C.empresa || c.empresa === C.empresa);
+    cuerpo.innerHTML = `
+      <p class="nota">${oficina ? "Los objetos de cositio los carga la oficina; los de Antel también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos."
+        : "Podés proponer instalar o retirar objetos de Antel. La oficina de mantenimiento los aprueba."}</p>
+      ${pendientes.length ? `<h3>Pendientes de aprobar (${pendientes.length})</h3><ul class="ob-pendientes">${pendientes.map((x) => `<li>
+        <span><b>${x.estado === "propuesto" ? "Instalar" : "Retirar"}</b> ${desc(x)} <span class="med-chip">${esc(x.empresa)}</span><br><small>Propuesto por ${esc(x.propuesto_por || "—")}${x.propuesto ? `, ${fechaHora(x.propuesto)}` : ""}${x.nota ? ` · ${esc(x.nota)}` : ""}</small></span>
+        <span class="ob-botones">${oficina ? `<button type="button" class="boton boton-chico boton-primario" data-resolver="${x.id}:1">Aprobar</button><button type="button" class="boton boton-chico" data-resolver="${x.id}:0">Rechazar</button>`
+          : x.estado === "propuesto" && x.propuesto_por === yo ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Cancelar</button>` : '<small class="nota">esperando a la oficina</small>'}</span></li>`).join("")}</ul>` : ""}
+      <h3>Instalados</h3>
+      ${instalados.length ? porEmpresa(instalados).map(([emp, l]) => `<h4 class="ob-empresa">${esc(emp)} <small>${esAntel(emp) || /^sin empresa$/i.test(emp) ? "" : "cositio"}</small></h4>
+        <div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-obj"><thead><tr><th>Altura (m)</th><th>Objeto</th><th>Cant.</th><th>Peso unit.</th><th>Peso total</th><th>Cargado por</th><th></th></tr></thead>
+        <tbody>${[...l].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map(filaInst).join("")}</tbody></table></div>`).join("")
+        : `<p class="nota">Todavía no hay objetos cargados en esta estructura.</p>`}
+      <h3>${oficina ? "Agregar objeto" : "Proponer instalar un objeto de Antel"}</h3>
+      <form class="form ob-form" id="ob-form" novalidate>
+        <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : ["Antel"]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
+        <label>Objeto<select name="objeto"><option value="">${catEmp.length ? "— del catálogo —" : "— no hay en el catálogo —"}</option>${catEmp.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.peso != null ? ` · ${pesoTxt(c.peso)}` : ""}</option>`).join("")}<option value="otro">Otro (escribir)</option></select></label></div>
+        <label class="ob-nombre" hidden>Nombre del objeto<input name="nombre" autocomplete="off"></label>
+        <div class="tres"><label>Altura (m)<input name="altura" inputmode="decimal"></label><label>Cantidad<input name="cantidad" inputmode="numeric" value="1"></label><label>Peso unit. (kg)<input name="peso" inputmode="decimal"></label></div>
+        <label>Medidas (mm) o diámetro<input name="medidas" autocomplete="off"></label>
+        <label>Nota (opcional)<input name="nota" autocomplete="off" placeholder="Ej. sector, orden de trabajo"></label>
+        <p class="error" id="ob-error" hidden></p>
+        <button class="boton boton-primario" type="submit">${oficina ? "Instalar" : "Proponer instalación"}</button>
+      </form>
+      <h3>Comparación con las previstas</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
+      <div id="cg-cmp">${comparacionHtml(C.perfil?.datos?.cargas || [], cmpReal)}</div>
+      ${objs.some((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto") ? `<details class="ob-registro"><summary>Si se aprueban las propuestas pendientes</summary>${comparacionHtml(C.perfil?.datos?.cargas || [], cmpProp)}</details>` : ""}
+      <details class="ob-registro" ${datos.registro?.length ? "" : "hidden"}><summary>Registro (${datos.registro?.length || 0})</summary>
+        <ul>${(datos.registro || []).map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>`;
     enlazar();
   };
-  const cmp = () => { const el = $("#cg-cmp", p); if (el) el.innerHTML = comparacionHtml(C.perfil?.datos?.cargas || [], C.lista); };
   const enlazar = () => {
-    $("#cg-perfil", p)?.addEventListener("change", (e) => { C.perfil = MD.perfiles.find((x) => x.id === e.target.value) || null; guardarFoco(); });
-    $("#cg-perfiles", p)?.addEventListener("click", () => abrirPerfiles(tipoEstructura(o), () => abrirCargas(o, cual)));
-    p.querySelectorAll("[data-fila]").forEach((i) => (i.oninput = () => { const [, n, k] = i.dataset.fila.split(":"); C.lista[Number(n)][k] = i.value; C.cambios = true; cmp(); }));
-    p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => { C.lista.push({ antena: "", altura: C.lista.at(-1)?.altura ?? "", cantidad: "", peso: "", comentario: "" }); C.cambios = true; pintar(); enfocarFilaNueva(p, "cargas"); }));
-    p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => { C.lista.splice(Number(b.dataset.quitar.split(":")[1]), 1); C.cambios = true; pintar(); }));
-    $("#cg-copiar", p)?.addEventListener("click", () => {
-      if (C.lista.length && !confirm("¿Reemplazar las cargas reales de la tabla por las previstas del perfil?")) return;
-      C.lista = structuredClone(C.perfil?.datos?.cargas || []); C.cambios = true; pintar();
-    });
-    $("#cg-guardar", p)?.addEventListener("click", async (ev) => {
-      const b = ev.currentTarget;
-      const limpio = (v) => { const n = numCarga(v); return n == null ? (String(v ?? "").trim() === "" ? "" : v) : n; };
-      const lista = C.lista.filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
-        .map((c) => ({ antena: String(c.antena || "").trim(), altura: limpio(c.altura), cantidad: limpio(c.cantidad), peso: limpio(c.peso), comentario: String(c.comentario || "").trim() }));
-      b.disabled = true; b.textContent = "Guardando…";
+    enlazarElegirPerfil(p, o, C, pintar, () => abrirObjetos(o));
+    const f = $("#ob-form", p);
+    const elegido = () => cat.find((c) => String(c.id) === f.objeto.value);
+    f.empresa.onchange = () => { C.empresa = f.empresa.value; pintar(); };
+    f.objeto.onchange = () => {
+      const c = elegido(), otro = f.objeto.value === "otro";
+      $(".ob-nombre", p).hidden = !otro;
+      if (c) { f.peso.value = c.peso ?? ""; f.medidas.value = medidasCat(c); }
+      if (otro) f.nombre.focus();
+    };
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const err = $("#ob-error", p), mal = (t, el) => { err.textContent = t; err.hidden = false; el?.focus(); };
+      err.hidden = true;
+      const c = elegido(), empresa = oficina ? f.empresa.value : "Antel";
+      const nombre = c ? c.nombre : f.nombre.value.trim();
+      if (!empresa) return mal("Elegí la empresa.", f.empresa);
+      if (!nombre) return mal(f.objeto.value === "otro" ? "Escribí el nombre del objeto." : "Elegí el objeto del catálogo, o «Otro».", f.objeto.value === "otro" ? f.nombre : f.objeto);
+      if (numCarga(f.altura.value) == null) return mal("Falta la altura.", f.altura);
+      const cant = numCarga(f.cantidad.value);
+      if (!cant || cant < 0) return mal("La cantidad tiene que ser 1 o más.", f.cantidad);
+      const b = f.querySelector("button[type=submit]"); b.disabled = true;
       try {
-        await S.api.guardarCargasReales(o.id, lista);
-        aviso("Cargas reales guardadas"); C.cambios = false;
-        abrirCargas(o, cual);
-      } catch (e) {
-        aviso(e.message === "FALTA_PARTE50" ? "Falta preparar la base para las cargas reales." : sinRed(e) ? "Sin conexión: las cargas reales se guardan con señal." : e.message, true, 9000);
-        b.disabled = false; b.textContent = "Guardar";
-      }
-    });
+        await S.api.objetoAgregar(o.id, { empresa, nombre, objeto_id: c?.id ?? null, altura: numCarga(f.altura.value), cantidad: cant,
+          peso: numCarga(f.peso.value), medidas: f.medidas.value.trim(), nota: f.nota.value.trim() });
+        aviso(oficina ? `${nombre}: instalado` : `${nombre}: propuesto; queda pendiente hasta que lo apruebe la oficina`);
+        abrirObjetos(o);
+      } catch (e) { mal(sinRed(e) ? "Sin conexión: no se guardó." : e.message); b.disabled = false; }
+    };
+    p.querySelectorAll("[data-retirar]").forEach((b) => (b.onclick = async () => {
+      const x = objs.find((y) => String(y.id) === b.dataset.retirar);
+      const pregunta = x.estado === "propuesto" ? `¿Cancelar tu propuesta de instalar ${x.nombre}?`
+        : oficina ? `¿Retirar ${x.cantidad} × ${x.nombre} (${x.empresa})? Queda en el registro.` : `¿Proponer retirar ${x.cantidad} × ${x.nombre}? La oficina lo tiene que aprobar.`;
+      if (!confirm(pregunta)) return;
+      try { await S.api.objetoRetirar(x.id); aviso(x.estado === "propuesto" ? "Propuesta cancelada" : oficina ? "Retirado" : "Retiro propuesto"); abrirObjetos(o); }
+      catch (e) { aviso(e.message, true, 8000); }
+    }));
+    p.querySelectorAll("[data-resolver]").forEach((b) => (b.onclick = async () => {
+      const [id, ap] = b.dataset.resolver.split(":"), x = objs.find((y) => String(y.id) === id), aprobar = ap === "1";
+      const nota = aprobar ? "" : prompt("Motivo del rechazo (opcional):") ?? null;
+      if (nota === null) return;
+      try { await S.api.objetoResolver(x.id, aprobar, nota); aviso(aprobar ? "Propuesta aprobada" : "Propuesta rechazada"); abrirObjetos(o); }
+      catch (e) { aviso(e.message, true, 8000); }
+    }));
   };
-  // al cambiar el perfil se vuelve a pintar sin perder lo que se estaba escribiendo
-  const guardarFoco = () => pintar();
-  p.querySelector("[data-volver]").onclick = () => { if (C.cambios && !confirm("Hay cambios sin guardar en las cargas reales. ¿Salir igual?")) return; cerrarMedicion(); };
   pintar();
+}
+// catálogo de objetos: cualquier editor agrega o elimina; queda registrado quién
+async function abrirCatalogo(volver) {
+  const p = pantallaMedicion(), puede = editorObra() || editorMant();
+  p.innerHTML = `${barraMed("Catálogo de objetos", "Volver")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  p.querySelector("[data-volver]").onclick = volver;
+  let cat;
+  try { cat = await S.api.catalogo(); } catch (e) { p.querySelector(".med-cuerpo").innerHTML = `<p class="error">${e.message === "FALTA_PARTE51" ? "Para el catálogo falta preparar la base (db/esquema.sql)." : esc(e.message)}</p>`; return; }
+  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.map((c) => c.empresa)])];
+  const grupos = new Map();
+  for (const c of cat) { if (!grupos.has(c.empresa)) grupos.set(c.empresa, []); grupos.get(c.empresa).push(c); }
+  p.querySelector(".med-cuerpo").innerHTML = `<p class="nota">Equipos que se instalan en las estructuras, con su peso. Al cargar las cargas reales se eligen de acá.</p>
+    ${puede ? `<details class="ob-nuevo"><summary class="boton boton-primario">+ Nuevo objeto</summary>
+      <form class="form" id="cat-form" novalidate>
+        <div class="dos"><label>Empresa<input name="empresa" list="dl-cat-emp" autocomplete="off" required></label><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option>${t}</option>`).join("")}</select></label></div>
+        <datalist id="dl-cat-emp">${empresas.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
+        <label>Nombre<input name="nombre" required autocomplete="off" placeholder="Ej. RRU 5512"></label>
+        <div class="dos"><label>Marca<input name="marca" autocomplete="off"></label><label>Modelo<input name="modelo" autocomplete="off"></label></div>
+        <div class="tres"><label>Dimensiones (mm)<input name="dimensiones" autocomplete="off" placeholder="480 x 356 x 140"></label><label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal"></label><label>Peso (kg)<input name="peso" inputmode="decimal"></label></div>
+        <label>Nota<input name="nota" autocomplete="off"></label>
+        <p class="error" id="cat-error" hidden></p>
+        <button class="boton boton-primario" type="submit">Agregar al catálogo</button>
+      </form></details>` : ""}
+    ${[...grupos.entries()].sort(([a], [b]) => (esAntel(b) - esAntel(a)) || a.localeCompare(b, "es")).map(([emp, l]) => `<h3>${esc(emp)} <small class="nota">${l.length}</small></h3>
+      <ul class="med-lista cat-lista">${l.map((c) => `<li class="cat-item"><span><b>${esc(c.nombre)}</b> <span class="med-chip">${esc(c.tipo || "")}</span>
+        <small>${[c.marca, c.modelo !== c.nombre ? c.modelo : "", medidasCat(c), c.peso != null ? pesoTxt(c.peso) : "sin peso", c.nota].filter(Boolean).map(esc).join(" · ")}</small>
+        <small class="nota">Agregado por ${esc(c.creado_por || "—")}${c.creado ? `, ${fecha(String(c.creado).slice(0, 10))}` : ""}</small></span>
+        ${puede ? `<button type="button" class="quitar" data-cat-borrar="${c.id}" aria-label="Eliminar ${esc(c.nombre)}">✕</button>` : ""}</li>`).join("")}</ul>`).join("")}`;
+  const f = $("#cat-form", p);
+  if (f) f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const err = $("#cat-error", p); err.hidden = true;
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.empresa.trim() || !d.nombre.trim()) { err.textContent = "Falta la empresa o el nombre."; err.hidden = false; return; }
+    for (const k of ["peso", "diametro_cm"]) d[k] = numCarga(d[k]);
+    try { await S.api.catalogoCrear(d); aviso(`${d.nombre} agregado al catálogo`); abrirCatalogo(volver); }
+    catch (e) { err.textContent = e.message; err.hidden = false; }
+  };
+  p.querySelectorAll("[data-cat-borrar]").forEach((b) => (b.onclick = async () => {
+    const c = cat.find((x) => String(x.id) === b.dataset.catBorrar);
+    if (!confirm(`¿Eliminar «${c.nombre}» (${c.empresa}) del catálogo? Los objetos ya instalados no cambian, y queda registrado quién lo eliminó.`)) return;
+    try { await S.api.catalogoEliminar(c.id); aviso("Eliminado del catálogo"); abrirCatalogo(volver); } catch (e) { aviso(e.message, true); }
+  }));
 }
 
 // ---- pantalla completa

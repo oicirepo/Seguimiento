@@ -244,16 +244,22 @@ async function crearNeon() {
       chequear(await neon.rpc("mant_realizado", { p_estructura: estructuraId, p_fecha: fecha, p_prevista: prevista || null }), "Confirmar inspección");
     },
     async mantDeshacer(id) { chequear(await neon.rpc("mant_deshacer", { p_id: id }), "Deshacer mantenimiento"); },
-    // Cargas reales de cada estructura (sql/parte50): se comparan con las previstas del perfil
-    async cargasReales(estructuraId) {
-      const { data, error } = await neon.rpc("cargas_reales_de", { p_estructura: estructuraId });
-      if (error) throw new Error(/cargas_reales|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE50" : error.message);
-      return (Array.isArray(data) ? data[0] : data) || { cargas: [] };
+    // Cargas reales por objeto, catálogo, propuestas y registro (sql/parte51)
+    async objetos(estructuraId) {
+      const { data, error } = await neon.rpc("objetos_de", { p_estructura: estructuraId });
+      if (error) throw new Error(/objetos_de|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE51" : error.message);
+      return (Array.isArray(data) ? data[0] : data) || { objetos: [], registro: [] };
     },
-    async guardarCargasReales(estructuraId, cargas) {
-      const { error } = await neon.rpc("guardar_cargas_reales", { p_estructura: estructuraId, p_cargas: cargas });
-      if (error) throw new Error(/cargas_reales|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE50" : error.message);
+    async catalogo() {
+      const { data, error } = await neon.from("catalogo_objetos").select("*").order("empresa").order("tipo").order("nombre");
+      if (error) throw new Error(/catalogo|schema cache|could not find|does not exist/i.test(error.message) ? "FALTA_PARTE51" : error.message);
+      return (data || []).filter((x) => !x.eliminado);
     },
+    async catalogoCrear(obj) { return chequear(await neon.rpc("catalogo_crear", { p: obj }), "Agregar al catálogo"); },
+    async catalogoEliminar(id) { chequear(await neon.rpc("catalogo_eliminar", { p_id: id }), "Eliminar del catálogo"); },
+    async objetoAgregar(estructuraId, obj) { return chequear(await neon.rpc("objeto_agregar", { p_estructura: estructuraId, p: obj }), "Agregar objeto"); },
+    async objetoRetirar(id, nota) { chequear(await neon.rpc("objeto_retirar", { p_id: id, p_nota: nota || null }), "Retirar objeto"); },
+    async objetoResolver(id, aprobar, nota) { chequear(await neon.rpc("objeto_resolver", { p_id: id, p_aprobar: aprobar, p_nota: nota || null }), "Resolver propuesta"); },
     async mantPlanos(estructuraId, url) {
       chequear(await neon.rpc("mant_planos", { p_estructura: estructuraId, p_url: url || null }), "Enlace de planos");
     },
@@ -429,7 +435,15 @@ function crearDemo() {
   const mediciones = [medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a1", 13, "verticalidad_mastil", dia(-950), "obra"),
     medDemo("6c0d5d2e-0000-4a3e-9a51-0000000000a2", 13, "verticalidad_mastil", dia(-60), "mantenimiento")];
   const perfilesDemo = structuredClone(PERFILES_BASE);
-  const cargasDemo = {};
+  // catálogo de ejemplo (el real se carga en la base)
+  let oid = 1;
+  const catDemo = [
+    { id: oid++, empresa: "Tigo", tipo: "RRU", nombre: "RRU 5512", dimensiones: "480 x 356 x 140", peso: 25 },
+    { id: oid++, empresa: "Tigo", tipo: "Antena", nombre: "Antena AQU4518R23", marca: "Huawei", modelo: "AQU4518R23", dimensiones: "1499 x 429 x 196", peso: 27.8 },
+    { id: oid++, empresa: "Claro", tipo: "Radioenlace", nombre: "Radioenlace Ø120 Andrew VHLP4-11W/A", marca: "Andrew", modelo: "VHLP4-11W/A", diametro_cm: 120, peso: 52 },
+    { id: oid++, empresa: "Antel", tipo: "Antena", nombre: "Antena sectorial 4G", dimensiones: "1500 x 400 x 150", peso: 20 },
+  ].map((x) => ({ creado_por: "Relevamiento inicial", ...x }));
+  const objDemo = [], regDemo = [];
   let hid = 1, cid = 1;
   const hitos = [], cuaderno = [];
   for (const [tipo, lista] of [["estructura", est], ["obra", obr]]) {
@@ -550,8 +564,39 @@ function crearDemo() {
       mantsDemo.push({ id: mid++, estructura_id: id, fecha: f, fecha_prevista: prev || null, autor: yo.nombre, autor_id: "demo" });
     },
     async mantDeshacer(mantId) { await espera(); const i = mantsDemo.findIndex((x) => x.id === mantId); if (i >= 0) mantsDemo.splice(i, 1); },
-    async cargasReales(id) { await espera(); return structuredClone(cargasDemo[id] || { cargas: [] }); },
-    async guardarCargasReales(id, cargas) { await espera(); cargasDemo[id] = { cargas: structuredClone(cargas), autor: yo.nombre, modificado: new Date().toISOString() }; },
+    // objetos: en la demostración el usuario es de la oficina salvo con ?rol=lector
+    async objetos(id) {
+      await espera();
+      const oficina = yo.rol === "EDITOR";
+      return { objetos: structuredClone(objDemo.filter((x) => x.estructura_id === id && ["instalado", "propuesto", "retiro_propuesto"].includes(x.estado))),
+        registro: structuredClone(regDemo.filter((x) => x.estructura_id === id)).reverse(), oficina, yo: yo.nombre };
+    },
+    async catalogo() { await espera(); return structuredClone(catDemo.filter((x) => !x.eliminado)); },
+    async catalogoCrear(p) { await espera(); const x = { ...p, id: oid++, creado_por: yo.nombre, creado: new Date().toISOString() }; catDemo.push(x); return x.id; },
+    async catalogoEliminar(id) { await espera(); const x = catDemo.find((c) => c.id === id); if (x) { x.eliminado = new Date().toISOString(); x.eliminado_por = yo.nombre; } },
+    async objetoAgregar(est, p) {
+      await espera();
+      const oficina = yo.rol === "EDITOR";
+      if (!oficina && String(p.empresa).toUpperCase() !== "ANTEL") throw new Error("Los objetos de cositio los carga la oficina; vos podés proponer objetos de Antel");
+      const x = { ...p, id: oid++, estructura_id: est, estado: oficina ? "instalado" : "propuesto", cargado_por: yo.nombre, cargado: new Date().toISOString(),
+        propuesto_por: oficina ? null : yo.nombre, propuesto: oficina ? null : new Date().toISOString() };
+      objDemo.push(x); regDemo.push({ estructura_id: est, accion: oficina ? "instalar" : "proponer_instalar", detalle: `${p.cantidad || 1} × ${p.empresa} · ${p.nombre}`, quien: yo.nombre, cuando: new Date().toISOString() });
+      return x.id;
+    },
+    async objetoRetirar(id) {
+      await espera();
+      const x = objDemo.find((o) => o.id === id), oficina = yo.rol === "EDITOR";
+      x.estado = x.estado === "propuesto" ? "rechazado" : oficina ? "retirado" : "retiro_propuesto";
+      if (x.estado === "retiro_propuesto") x.propuesto_por = yo.nombre;
+      regDemo.push({ estructura_id: x.estructura_id, accion: x.estado === "rechazado" ? "cancelar_propuesta" : oficina ? "retirar" : "proponer_retiro", detalle: `${x.empresa} · ${x.nombre}`, quien: yo.nombre, cuando: new Date().toISOString() });
+    },
+    async objetoResolver(id, aprobar) {
+      await espera();
+      const x = objDemo.find((o) => o.id === id), antes = x.estado;
+      x.estado = antes === "propuesto" ? (aprobar ? "instalado" : "rechazado") : (aprobar ? "retirado" : "instalado");
+      x.resuelto_por = yo.nombre;
+      regDemo.push({ estructura_id: x.estructura_id, accion: `${aprobar ? "aprobar" : "rechazar"}_${antes === "propuesto" ? "instalacion" : "retiro"}`, detalle: `${x.empresa} · ${x.nombre}`, quien: yo.nombre, cuando: new Date().toISOString() });
+    },
     async mantPlanos(id, url) {
       await espera();
       if (url && !/^https?:\/\//i.test(url)) throw new Error("El enlace tiene que empezar con http:// o https://");
