@@ -933,7 +933,7 @@ function pintarFichaMant(o) {
   const lista = Array.isArray(hechos) ? hechos : [];
   const n = lista.length, visibles = S.fm?.todos ? lista : lista.slice(0, 3);
   const realizado = (h, k) => `<div class="hito hecho mant-hecho" data-mant="${h.id}">
-      <input type="checkbox" checked disabled aria-label="Inspección ${k} realizada">
+      <input type="checkbox" checked ${puedeMant ? 'data-destildar title="Destildá para deshacerla"' : "disabled"} aria-label="Inspección ${k} realizada">
       <span class="nom">Inspección ${k}${h.autor ? ` <small>· ${esc(h.autor)}</small>` : ""}</span>
       <span class="fecha-hecho">${fecha(f10(h.fecha))}</span></div>`;
   const toca = cat === "m_vencida" || cat === "m_pronto";
@@ -1029,13 +1029,18 @@ function pintarFichaMant(o) {
       } catch (e) { aviso(e.message, true, 8000); b.disabled = false; }
     };
   };
-  // deshacer una inspección confirmada por error
-  if (puedeMant) ficha.querySelectorAll("[data-mant]").forEach((el) => mantenerParaMenu(el, () => [["Deshacer esta inspección", async () => {
+  // deshacer una inspección confirmada por error: destildándola, o desde el menú (mantener apretado o clic derecho)
+  const deshacerInsp = async (el) => {
     const h = lista.find((x) => String(x.id) === el.dataset.mant);
-    if (!h || !confirm(`¿Deshacer la inspección del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return;
-    try { await S.api.mantDeshacer(h.id); aviso("Inspección deshecha"); S.fm.hechos = null; await refrescarMant(); }
-    catch (e) { aviso(e.message, true, 8000); }
-  }, true]]));
+    if (!h || !confirm(`¿Deshacer la inspección del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return false;
+    try { await S.api.mantDeshacer(h.id); aviso("Inspección deshecha"); S.fm.hechos = null; await refrescarMant(); return true; }
+    catch (e) { aviso(e.message, true, 8000); return false; }
+  };
+  if (puedeMant) ficha.querySelectorAll("[data-mant]").forEach((el) => {
+    mantenerParaMenu(el, () => [["Deshacer esta inspección", () => deshacerInsp(el), true]]);
+    const c = el.querySelector("[data-destildar]");
+    if (c) c.onchange = async () => { c.disabled = true; if (!(await deshacerInsp(el))) { c.checked = true; c.disabled = false; } };
+  });
   const todos = $("#mant-todos", ficha);
   if (todos) todos.onclick = () => { S.fm.todos = true; pintarFichaMant(o); };
   // enlace de planos (el mismo de la ficha de obra)
