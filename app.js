@@ -7328,16 +7328,27 @@ async function abrirPerfiles(tipoEst, volver) {
   const perfiles = await cargarPerfiles(true);
   const ul = $("#perfiles-lista");
   if (!ul) return;
-  const orden = [...perfiles].sort((a, b) => (a.tipo === tipoEst ? -1 : 0) - (b.tipo === tipoEst ? -1 : 0) || a.nombre.localeCompare(b.nombre, "es"));
+  // ordenados por licitación (los que no tienen, al final); dentro de cada una, monopolos, mástiles y por altura
+  const licDe = (x) => licitacionesDe(x)[0] || "";
+  const orden = [...perfiles].sort((a, b) => (!licDe(a)) - (!licDe(b)) || licDe(a).localeCompare(licDe(b), "es", { numeric: true })
+    || (a.tipo === "monopolo" ? 0 : 1) - (b.tipo === "monopolo" ? 0 : 1) || (Number(a.datos.altura_m) || 0) - (Number(b.datos.altura_m) || 0) || a.nombre.localeCompare(b.nombre, "es"));
+  let grupo = null;
+  const cabecera = (x) => {
+    const g = licDe(x);
+    if (g === grupo) return "";
+    grupo = g;
+    return `<li class="med-grupo">${g ? `Licitación ${esc(String(x.datos.licitaciones).split(/[,;\s]+/).filter(Boolean)[0])}` : "Sin licitación"}</li>`;
+  };
+  const cargasTxt = (x) => (x.datos.cargas?.length ? `${x.datos.cargas.length} ${x.datos.cargas.length === 1 ? "carga prevista" : "cargas previstas"}` : "sin cargas previstas");
   ul.innerHTML = (MD.perfilesFalta ? `<li class="nota">Para guardar perfiles hay que correr sql/parte26_perfiles.sql en Neon. Mientras tanto se usan los que vienen con la web.</li>` : "")
-    + orden.map((x) => `<li><button type="button" data-perfil="${esc(x.id)}"><span><b>${esc(x.nombre)}</b> <span class="med-chip">${x.tipo === "monopolo" ? "Monopolo" : versionDe(x) === "completa" ? "Mástil · completo" : "Mástil"}</span></span>
-      <small>${esc(x.datos.fabricante || "sin fabricante")}${x.datos.licitaciones ? ` · ${esc(x.datos.licitaciones)}` : ""} · ${x.tipo === "monopolo" ? `${x.datos.tramos?.length || 0} tramos` : `${x.datos.niveles?.length || 0} niveles · ${x.datos.riendas?.length || 0} riendas por anclaje`}${x.autor ? ` · cambiado por ${esc(x.autor)}` : ""}</small></button></li>`).join("");
+    + orden.map((x) => `${cabecera(x)}<li><button type="button" data-perfil="${esc(x.id)}"><span><b>${esc(x.nombre)}</b> <span class="med-chip">${x.tipo === "monopolo" ? "Monopolo" : versionDe(x) === "completa" ? "Mástil · completo" : "Mástil"}</span></span>
+      <small>${esc(x.datos.fabricante || "sin fabricante")}${x.datos.licitaciones ? ` · ${esc(x.datos.licitaciones)}` : ""} · ${x.tipo === "monopolo" ? `${x.datos.tramos?.length || 0} tramos` : `${x.datos.niveles?.length || 0} niveles · ${x.datos.riendas?.length || 0} riendas por anclaje`} · ${cargasTxt(x)}${x.autor ? ` · cambiado por ${esc(x.autor)}` : ""}</small></button></li>`).join("");
   ul.querySelectorAll("[data-perfil]").forEach((b) => (b.onclick = () => editarPerfil(structuredClone(perfiles.find((x) => x.id === b.dataset.perfil)), () => abrirPerfiles(tipoEst, volver))));
   p.querySelectorAll("[data-nuevo]").forEach((b) => (b.onclick = () => editarPerfil(perfilVacio(b.dataset.nuevo), () => abrirPerfiles(tipoEst, volver))));
 }
 const perfilVacio = (tipo) => ({ id: nuevoId(), nombre: "", tipo, nuevo: true, datos: tipo === "monopolo"
-  ? { fabricante: "", altura_m: "", tramos: ["1", "2", "3", "4", "Tope"].map((nombre) => ({ nombre, ancho: "", altura: "" })) }
-  : { fabricante: "", altura_m: "", medio_parante: "", desplome_admisible: "", tolerancia: 30, anclajes: ["A", "B", "C"],
+  ? { fabricante: "", altura_m: "", cargas: [], tramos: ["1", "2", "3", "4", "Tope"].map((nombre) => ({ nombre, ancho: "", altura: "" })) }
+  : { fabricante: "", altura_m: "", cargas: [], medio_parante: "", desplome_admisible: "", tolerancia: 30, anclajes: ["A", "B", "C"],
       niveles: [{ nombre: "", altura: "", A: 120 }], riendas: [{ nombre: "1", tipo: "", nominal: "" }] } });
 function perfilDesdeMedicion(m) {
   const d = m.datos, p = perfilVacio(MED_TIPO[m.tipo].estructura);
@@ -7350,8 +7361,21 @@ function perfilDesdeMedicion(m) {
   if (m.tipo === "tension_riendas") Object.assign(p.datos, { riendas: d.anclajes[0].riendas.map(({ nombre, tipo, nominal }) => ({ nombre, tipo, nominal })), tolerancia: d.tolerancia, anclajes: d.anclajes.map((a) => a.nombre) });
   return p;
 }
+// ---- cargas previstas del modelo (las mismas columnas que la carga prevista del ART)
+const ANTENAS_ART = ["CELULAR SECTORIAL", "RADIOS", "GRID (0.60M)", "GRID (2,0m)", "ESTANDAR 4FT (1,2M)", "ESTANDAR 7FT (2,1M)"];
+const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], ["cantidad", "Cantidad"], ["comentario", "Medidas (mm) o comentario", "text"]];
+function tablaCargas(filas, dis) {
+  const antenas = [...new Set([...ANTENAS_ART, ...(MD.perfiles || []).flatMap((p) => (p.datos?.cargas || []).map((c) => String(c.antena || "").trim())), ...filas.map((c) => String(c.antena || "").trim())].filter(Boolean))];
+  const cuerpo = filas.length ? filas.map((f, i) => `<tr>${COLS_CARGAS.map(([k, t, tipo]) => `<td><input ${tipo === "antena" ? 'list="lista-antenas" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="cargas:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`).join("")}
+      <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="cargas:${i}" aria-label="Quitar la carga ${i + 1}">✕</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="${COLS_CARGAS.length + 1}" class="nota">Todavía no tiene cargas previstas.</td></tr>`;
+  return `<div class="med-cargas-caja"><table class="med-geo med-cargas" data-tabla="cargas"><thead><tr>${COLS_CARGAS.map(([, t]) => `<th>${t}</th>`).join("")}<th></th></tr></thead><tbody>${cuerpo}</tbody></table></div>
+    <datalist id="lista-antenas">${antenas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    ${dis ? "" : `<button type="button" class="boton boton-chico" data-agregar="cargas">+ Agregar carga</button>`}`;
+}
 function editarPerfil(pf, volver) {
   const p = pantallaMedicion(), d = pf.datos, puede = editorObra() || editorMant(), dis = puede ? "" : "disabled";
+  if (!Array.isArray(d.cargas)) d.cargas = [];
   const vista = `perfil:${pf.id}`, y = guardarScroll(p, vista);
   const campo = (k, t, extra = "") => `<label>${t}<input data-pd="${k}" value="${esc(d[k] ?? "")}" ${dis} ${extra}></label>`;
   p.innerHTML = `${barraMed(pf.nuevo ? "Perfil nuevo" : esc(pf.nombre), "Perfiles", puede ? `<button class="boton boton-primario boton-chico" type="button" id="pf-guardar">Guardar</button>` : "")}
@@ -7369,6 +7393,9 @@ function editarPerfil(pf, volver) {
           <h3>Riendas (iguales en cada anclaje)</h3>
           <div class="dos">${campo("tolerancia", "Tolerancia (± %)", 'inputmode="decimal"')}<label>Anclajes<input data-pd-anclajes value="${esc((d.anclajes || ["A", "B", "C"]).join(", "))}" ${dis}></label></div>
           ${tablaFilas("riendas", d.riendas, [["nombre", "Rienda", "text"], ["tipo", "Tipo", "text"], ["nominal", "Lectura de referencia"]], dis)}`}
+      <h3>Cargas previstas</h3>
+      <p class="nota">Antenas que el modelo tiene que soportar, por altura (las que se cargan en la carga prevista del ART).</p>
+      ${tablaCargas(d.cargas, dis)}
       ${puede && !pf.nuevo && S.perfil?.admin ? `<button class="boton boton-peligro" type="button" id="pf-borrar">Borrar este perfil</button>` : ""}
       ${puede && !pf.nuevo ? `<button class="boton" type="button" id="pf-duplicar">Duplicar (para otra marca o altura)</button>` : ""}
     </div></div>`;
@@ -7383,7 +7410,7 @@ function editarPerfil(pf, volver) {
   p.querySelectorAll('[data-fila$=":nombre"][list]').forEach((i) => i.addEventListener("change", () => sumarNombreNivel(i)));
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
     const c = b.dataset.agregar, ult = d[c].at(-1) || {};
-    d[c].push(c === "tramos" ? { nombre: String(d[c].length + 1), ancho: "", altura: "" } : c === "niveles" ? { nombre: ult.nombre || "", altura: "", A: d.niveles.find((n) => n.A !== "" && n.A != null)?.A ?? "" } : { nombre: String(d[c].length + 1), tipo: ult.tipo || "", nominal: ult.nominal ?? "" });
+    d[c].push(c === "cargas" ? { antena: "", altura: ult.altura ?? "", cantidad: "", comentario: "" } : c === "tramos" ? { nombre: String(d[c].length + 1), ancho: "", altura: "" } : c === "niveles" ? { nombre: ult.nombre || "", altura: "", A: d.niveles.find((n) => n.A !== "" && n.A != null)?.A ?? "" } : { nombre: String(d[c].length + 1), tipo: ult.tipo || "", nominal: ult.nominal ?? "" });
     editarPerfil(pf, volver);
     enfocarFilaNueva(p, c);
   }));
@@ -7398,7 +7425,10 @@ function editarPerfil(pf, volver) {
     const limpio = (v) => (v === "" || v == null ? "" : isNaN(numeroCampo(v)) ? v : numeroCampo(v));
     const datos = structuredClone(d);
     datos.altura_m = limpio(datos.altura_m);
-    for (const c of ["tramos", "niveles", "riendas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal"]) if (k in f) f[k] = limpio(f[k]); });
+    for (const c of ["tramos", "niveles", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad"]) if (k in f) f[k] = limpio(f[k]); });
+    // una carga sin antena ni medidas no se guarda (el nombre de la antena queda tal cual, como en el ART)
+    datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
+      .map((c) => ({ ...c, antena: String(c.antena || "").trim(), comentario: String(c.comentario || "").trim() }));
     try {
       await S.api.guardarPerfil({ id: pf.id, nombre: pf.nombre.trim(), tipo: pf.tipo, datos });
       await cargarPerfiles(true);
