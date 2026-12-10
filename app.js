@@ -1347,6 +1347,7 @@ function pintarCapas() {
 // Campos que se pueden cambiar desde la web: [columna en la capa, campo de la vista, etiqueta, tipo]
 const CAMPOS_EDITABLES = {
   estructura: [
+    ["CÓDIGO", "codigo", "Código", "codigo"],
     ["NOMBRE", "nombre", "Nombre", "texto"],
     ["ESTRUCTURA", "estructura", "Estructura", "estructura"],
     ["LICITACIÓN", "licitacion", "Licitación", "texto"],
@@ -1361,6 +1362,7 @@ const CAMPOS_EDITABLES = {
     ["OBSERVACIONES", "observaciones", "Observaciones", "largo"],
   ],
   obra: [
+    ["CÓDIGO", "codigo", "Código", "codigo"],
     ["NOMBRE", "nombre", "Nombre", "texto"],
     ["Sala", "sala", "Sala", "texto"],
     ["Localidad", "localidad", "Localidad", "texto"],
@@ -1389,6 +1391,7 @@ function editarDatos(tipo, o) {
   const campo = ([col, k, etiqueta, clase]) => {
     const v = o[k] ?? "";
     const nombre = `name="${esc(col)}"`;
+    if (clase === "codigo") return `<label>${etiqueta}<input ${nombre} required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(v)}"></label>`;
     if (clase === "estructura") return `<label>${etiqueta}<select ${nombre}>${opciones([...LISTA_ESTRUCTURA, ...valores(k)], v)}</select></label>`;
     if (clase === "descripcion") return `<label>${etiqueta}<select ${nombre}>${opciones(["OBRA", "COSITIO", ...valores(k)], v)}</select></label>`;
     if (clase === "recepcion") return `<label>${etiqueta}<select ${nombre}>${opciones(["RP", "RD", ...valores(k)], v)}</select></label>`;
@@ -1424,6 +1427,12 @@ function editarDatos(tipo, o) {
       const el = f.elements[col];
       let v = el.value.trim();
       if (clase === "url" && v && !/^https?:\/\//i.test(v)) v = "https://" + v;
+      if (clase === "codigo") {
+        v = v.toUpperCase();
+        if (!v) { err.textContent = "El código no puede quedar vacío."; err.hidden = false; el.focus(); return; }
+        const otro = S.datos[tipo].find((x) => x.id !== o.id && normal(x.codigo) === normal(v));
+        if (otro) { err.textContent = `Ya hay ${tipo === "obra" ? "una obra" : "una estructura"} con el código ${v}.`; err.hidden = false; el.focus(); return; }
+      }
       if (clase === "anio" && v && !/^\d{4}$/.test(v)) { err.textContent = "El año tiene que tener 4 cifras, por ejemplo 2025."; err.hidden = false; el.focus(); return; }
       const antes = o[k] == null ? "" : String(clase === "fecha" ? String(o[k]).slice(0, 10) : o[k]);
       if (v !== antes) cambios[col] = v === "" ? null : (clase === "anio" ? Number(v) : v);
@@ -2360,7 +2369,7 @@ function columnasExcelTodas(tipo) {
   const cols = [["ID", (x) => x.o.id], ["Código", (x) => x.o.codigo], ["Etapa", (x) => CAT[x.cat].nombre],
     ["Situación", (x) => x.o.estado, tipo === "estructura" ? "ESTADO" : "Estado", "estado"]];
   for (const [col, k, etq, clase] of CAMPOS_EDITABLES[tipo]) {
-    if (clase === "url") continue; // los planos no van en el Excel
+    if (clase === "url" || clase === "codigo") continue; // los planos no van en el Excel; el código ya está
     cols.push([TITULO_CORTO[etq] || etq, (x) => (clase === "fecha" ? comoFecha(x.o[k]) : clase === "anio" && x.o[k] != null && x.o[k] !== "" ? Number(x.o[k]) : x.o[k] ?? null), col, clase, k]);
   }
   cols.push([ETQ_DIAS(tipo), (x) => diasAlFin(x.o)]);
