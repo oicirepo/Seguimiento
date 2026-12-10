@@ -6653,6 +6653,7 @@ const leerBorradores = () => leerJSON(CLAVE_BORRADORES) || {};
 function guardarBorrador() {
   // solo lo que tiene cambios sin guardar: una medición ya guardada y sin tocar no se copia como borrador
   if (!MD.m || !(MD.m.nueva || MD.m.cambiado)) return;
+  if (MD.original) return;   // editando una medición ya guardada: si no se guarda, se descarta
   const t = leerBorradores();
   t[MD.m.id] = { ...MD.m, borrador: Date.now() };
   escribirJSON(CLAVE_BORRADORES, t);
@@ -7093,8 +7094,12 @@ function pestanasDe(m) {
   if (m.tipo === "verticalidad_mastil") return [...ANCLAJES_V.map((a, k) => [`lado${k}`, `Anclaje ${a}`]), ["resultado", "Resultado"], ["datos", "Datos"]];
   return [...m.datos.anclajes.map((a, i) => [`anclaje${i}`, `Anclaje ${a.nombre}`]), ["resultado", "Resultado"], ["datos", "Datos"]];
 }
-function editarMedicion(m) {
+// Una medición nueva (o con cambios sin subir guardados en el dispositivo) se abre para cargar; una ya guardada se abre
+// para ver: hay que tocar «Editar», y lo que no se guarde se descarta al salir.
+function editarMedicion(m, editando = !!(m.nueva || m.borrador)) {
   MD.m = m;
+  MD.editando = editando;
+  MD.original = editando && !m.nueva && !m.borrador ? MD.original : null;
   const pest = pestanasDe(m).map((x) => x[0]);
   if (m.nueva || !pest.includes(MD.pestana)) MD.pestana = pest[0];
   MD.tramo = 0;
@@ -7123,7 +7128,7 @@ function enfocarFilaNueva(p, clave) {
 function pintarMedicion() {
   const p = pantallaMedicion(), m = MD.m, o = MD.o, d = m.datos;
   const r = calcularMedicion(m);
-  const puede = puedeMedicion(m);
+  const permitido = puedeMedicion(m), puede = permitido && MD.editando;
   const pest = pestanasDe(m), k = MD.pestana;
   const vista = `med:${m.id}:${k}`, y = guardarScroll(p, vista);
   const cuerpo = k === "datos" ? datosHtml(m, puede)
@@ -7132,11 +7137,20 @@ function pintarMedicion() {
     : m.tipo === "verticalidad_mastil" ? nivelesHtml(Number(k.slice(4)), d, r, puede) : anclajeHtml(Number(k.slice(7)), d, r, puede);
   p.innerHTML = `${barraMed(`${esc(MED_TIPO[m.tipo].titulo)} · ${esc(o.codigo)}`, "Mediciones",
       `<button class="boton boton-chico" type="button" id="med-excel" title="Descargar la planilla con estos datos">Excel</button>
-      ${puede ? `<button class="boton boton-primario boton-chico" type="button" id="med-guardar">Guardar</button>` : ""}`)}
+      ${puede ? `${MD.original ? '<button class="boton boton-chico" type="button" id="med-cancelar">Cancelar</button>' : ""}<button class="boton boton-primario boton-chico" type="button" id="med-guardar">Guardar</button>`
+        : permitido ? '<button class="boton boton-primario boton-chico" type="button" id="med-editar">Editar</button>' : ""}`)}
     <nav class="med-pestanas" role="tablist">${pest.map(([c, t]) => `<button type="button" role="tab" data-pest="${c}" aria-selected="${k === c}">${t}</button>`).join("")}</nav>
     <div class="med-cuerpo" id="med-cuerpo">${cuerpo}</div>
     <footer class="med-pie" id="med-pie">${pieHtml(m, r)}</footer>`;
-  p.querySelector("[data-volver]").onclick = () => { guardarBorrador(); MD.m = null; abrirMediciones(o, m.tipo); };
+  p.querySelector("[data-volver]").onclick = () => {
+    if (MD.original && m.cambiado && !confirm("Hay cambios sin guardar en esta medición. ¿Descartarlos?")) return;
+    guardarBorrador(); MD.m = null; MD.original = null; MD.editando = false; abrirMediciones(o, m.tipo);
+  };
+  $("#med-editar")?.addEventListener("click", () => { MD.original = structuredClone(m); MD.editando = true; pintarMedicion(); aviso("Editando: los cambios se guardan con «Guardar»"); });
+  $("#med-cancelar")?.addEventListener("click", () => {
+    if (m.cambiado && !confirm("¿Descartar los cambios?")) return;
+    MD.m = MD.original; MD.original = null; MD.editando = false; quitarBorrador(m.id); pintarMedicion();
+  });
   p.querySelectorAll("[data-pest]").forEach((b) => (b.onclick = () => { MD.pestana = b.dataset.pest; pintarMedicion(); }));
   volverAlScroll(p, vista, y);
   $("#med-excel").onclick = (ev) => exportarMedicion(m, o, ev.currentTarget);
@@ -7580,11 +7594,12 @@ function enlazarMedicion(p, m) {
     aplicarPerfil(m, perfil, MD.o); m.cambiado = true; guardarBorrador(); pintarMedicion();
     aviso(`Perfil «${perfil.nombre}» aplicado`);
   });
-  $("#med-ver-perfiles")?.addEventListener("click", () => { guardarBorrador(); const vuelta = structuredClone(m); abrirPerfiles(MED_TIPO[m.tipo].estructura, () => editarMedicion(vuelta)); });
+  $("#med-ver-perfiles")?.addEventListener("click", () => { guardarBorrador(); const vuelta = structuredClone(m); abrirPerfiles(MED_TIPO[m.tipo].estructura, () => editarMedicion(vuelta, MD.editando)); });
   $("#med-a-perfil")?.addEventListener("click", () => {
     guardarBorrador();
     const vuelta = structuredClone(m);
-    editarPerfil(perfilDesdeMedicion(m), () => editarMedicion(vuelta));
+    const seguia = MD.editando;
+    editarPerfil(perfilDesdeMedicion(m), () => editarMedicion(vuelta, seguia));
   });
   $("#med-quitar")?.addEventListener("click", async () => {
     if (!(await borrarMedicion(m))) return;
@@ -7652,6 +7667,7 @@ async function guardarMedicionActual() {
     await S.api.guardarMedicion(fila);
     quitarBorrador(m.id);
     m.nueva = false; m.cambiado = false; m.resultado = fila.resultado; m.creado = m.creado || new Date().toISOString();
+    MD.editando = false; MD.original = null;
     if (!esperando().some((x) => x.op === "guardarMedicion" && x.args[0].id === m.id))
       aviso(r.cumple == null ? "Medición guardada (faltan lecturas)" : `Medición guardada: ${r.cumple ? "cumple" : "no cumple"}`);
     pintarMedicion();
