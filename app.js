@@ -1146,6 +1146,7 @@ function mostrarApp() {
   };
   $("#boton-historial").onclick = () => abrirHistorial();
   $("#boton-perfiles").onclick = () => abrirPerfiles(null, cerrarMedicion);
+  $("#boton-catalogo").onclick = () => abrirCatalogo(cerrarMedicion);
   // desde Mantenimiento se exportan los cuadernos de mantenimiento; desde Seguimiento, los de obra
   $("#boton-cuadernos").onclick = (ev) => exportarCuadernos(ev.currentTarget, null, null, S.modo === "mant" ? "mantenimiento" : "obra");
   $("#salir").onclick = salirCuenta;
@@ -6759,11 +6760,13 @@ const TIPOS_OBJETO = ["Antena", "RRU", "AAU", "Radioenlace", "Cámara", "Otro"];
 const ACCIONES_OBJ = {
   instalar: "instaló", retirar: "retiró", proponer_instalar: "propuso instalar", proponer_retiro: "propuso retirar",
   aprobar_instalacion: "aprobó instalar", rechazar_instalacion: "rechazó instalar", aprobar_retiro: "aprobó retirar",
-  rechazar_retiro: "rechazó retirar", cancelar_propuesta: "canceló la propuesta de", catalogo_crear: "agregó al catálogo", catalogo_eliminar: "eliminó del catálogo",
+  rechazar_retiro: "rechazó retirar", cancelar_propuesta: "canceló la propuesta de", catalogo_crear: "agregó al catálogo", catalogo_eliminar: "eliminó del catálogo", catalogo_editar: "cambió en el catálogo",
 };
 const esAntel = (e) => String(e || "").trim().toUpperCase() === "ANTEL";
 const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); return isNaN(d) ? String(v) : `${fecha(d.toISOString().slice(0, 10))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const objComoCarga = (x) => ({ antena: x.nombre, altura: x.altura, cantidad: x.cantidad, peso: x.peso, comentario: x.medidas });
+const empresasDe = (c) => (Array.isArray(c?.empresas) && c.empresas.length ? c.empresas : c?.empresa ? [c.empresa] : []);
+const usaEmpresa = (c, e) => !e || empresasDe(c).some((x) => x.toUpperCase() === String(e).toUpperCase());
 const medidasCat = (c) => c ? (c.dimensiones || (c.diametro_cm ? `Ø ${numero(c.diametro_cm, 0)} cm` : "")) : "";
 async function abrirObjetos(o) {
   const p = pantallaMedicion();
@@ -6784,8 +6787,8 @@ async function abrirObjetos(o) {
   const objs = datos.objetos || [];
   const instalados = objs.filter((x) => x.estado === "instalado" || x.estado === "retiro_propuesto");
   const pendientes = objs.filter((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto");
-  const C = { perfil, empresa: oficina ? "" : "Antel" };
-  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.map((c) => c.empresa), ...objs.map((x) => x.empresa)].filter(Boolean))];
+  const C = { perfil, empresa: oficina ? "" : "Antel", tipo: "" };
+  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.flatMap(empresasDe), ...objs.map((x) => x.empresa)].filter(Boolean))];
   const desc = (x) => `${numero(Number(x.cantidad) || 0, 0)} × ${esc(x.nombre)}${x.altura != null && x.altura !== "" ? ` a ${numero(Number(x.altura), Number.isInteger(Number(x.altura)) ? 0 : 1)} m` : ""}`;
   const filaInst = (x) => {
     const pt = x.peso != null && x.peso !== "" ? Number(x.peso) * (Number(x.cantidad) || 0) : null;
@@ -6803,7 +6806,11 @@ async function abrirObjetos(o) {
   };
   const pintar = () => {
     const cmpReal = instalados.map(objComoCarga), cmpProp = [...instalados.filter((x) => x.estado !== "retiro_propuesto"), ...objs.filter((x) => x.estado === "propuesto")].map(objComoCarga);
-    const catEmp = cat.filter((c) => !C.empresa || c.empresa === C.empresa);
+    // primero la empresa, después el tipo: el objeto se elige solo entre los del catálogo que cumplen las dos
+    const catEmp = cat.filter((c) => usaEmpresa(c, C.empresa));
+    const tipos = [...new Set([...catEmp.map((c) => c.tipo || "Otro")])].sort((a, b) => TIPOS_OBJETO.indexOf(a) - TIPOS_OBJETO.indexOf(b));
+    if (C.tipo && !tipos.includes(C.tipo)) C.tipo = "";
+    const catFil = catEmp.filter((c) => !C.tipo || (c.tipo || "Otro") === C.tipo);
     cuerpo.innerHTML = `
       <p class="nota">${oficina ? "Los objetos de cositio los carga la oficina; los de Antel también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos."
         : "Podés proponer instalar o retirar objetos de Antel. La oficina de mantenimiento los aprueba."}</p>
@@ -6819,7 +6826,8 @@ async function abrirObjetos(o) {
       <h3>${oficina ? "Agregar objeto" : "Proponer instalar un objeto de Antel"}</h3>
       <form class="form ob-form" id="ob-form" novalidate>
         <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : ["Antel"]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
-        <label>Objeto<select name="objeto"><option value="">${catEmp.length ? "— del catálogo —" : "— no hay en el catálogo —"}</option>${catEmp.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.peso != null ? ` · ${pesoTxt(c.peso)}` : ""}</option>`).join("")}<option value="otro">Otro (escribir)</option></select></label></div>
+        <label>Tipo<select name="tipo"><option value="">${tipos.length ? "— todos —" : "—"}</option>${tipos.map((t) => `<option ${t === C.tipo ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
+        <label>Objeto<select name="objeto"><option value="">${catFil.length ? `— ${catFil.length} en el catálogo —` : "— no hay en el catálogo —"}</option>${catFil.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.peso != null ? ` · ${pesoTxt(c.peso)}` : ""}</option>`).join("")}<option value="otro">Otro (escribir)</option></select></label>
         <label class="ob-nombre" hidden>Nombre del objeto<input name="nombre" autocomplete="off"></label>
         <div class="tres"><label>Altura (m)<input name="altura" inputmode="decimal"></label><label>Cantidad<input name="cantidad" inputmode="numeric" value="1"></label><label>Peso unit. (kg)<input name="peso" inputmode="decimal"></label></div>
         <label>Medidas (mm) o diámetro<input name="medidas" autocomplete="off"></label>
@@ -6838,7 +6846,9 @@ async function abrirObjetos(o) {
     enlazarElegirPerfil(p, o, C, pintar, () => abrirObjetos(o));
     const f = $("#ob-form", p);
     const elegido = () => cat.find((c) => String(c.id) === f.objeto.value);
-    f.empresa.onchange = () => { C.empresa = f.empresa.value; pintar(); };
+    const volverAlForm = () => { pintar(); $("#ob-form", p)?.scrollIntoView({ block: "nearest" }); };
+    f.empresa.onchange = () => { C.empresa = f.empresa.value; volverAlForm(); };
+    f.tipo.onchange = () => { C.tipo = f.tipo.value; volverAlForm(); $("#ob-form [name=objeto]", p)?.focus(); };
     f.objeto.onchange = () => {
       const c = elegido(), otro = f.objeto.value === "otro";
       $(".ob-nombre", p).hidden = !otro;
@@ -6882,48 +6892,82 @@ async function abrirObjetos(o) {
   };
   pintar();
 }
-// catálogo de objetos: cualquier editor agrega o elimina; queda registrado quién
-async function abrirCatalogo(volver) {
+// catálogo de objetos (Ajustes): cualquier editor agrega, cambia o elimina; queda registrado quién
+async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: "" }) {
   const p = pantallaMedicion(), puede = editorObra() || editorMant();
-  p.innerHTML = `${barraMed("Catálogo de objetos", "Volver")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  p.innerHTML = `${barraMed("Catálogo de objetos", "Volver", puede ? `<button class="boton boton-primario boton-chico" type="button" id="cat-nuevo">+ Nuevo</button>` : "")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
   p.querySelector("[data-volver]").onclick = volver;
-  let cat;
-  try { cat = await S.api.catalogo(); } catch (e) { p.querySelector(".med-cuerpo").innerHTML = `<p class="error">${e.message === "FALTA_PARTE51" ? "Para el catálogo falta preparar la base (db/esquema.sql)." : esc(e.message)}</p>`; return; }
-  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.map((c) => c.empresa)])];
-  const grupos = new Map();
-  for (const c of cat) { if (!grupos.has(c.empresa)) grupos.set(c.empresa, []); grupos.get(c.empresa).push(c); }
-  p.querySelector(".med-cuerpo").innerHTML = `<p class="nota">Equipos que se instalan en las estructuras, con su peso. Al cargar las cargas reales se eligen de acá.</p>
-    ${puede ? `<details class="ob-nuevo"><summary class="boton boton-primario">+ Nuevo objeto</summary>
-      <form class="form" id="cat-form" novalidate>
-        <div class="dos"><label>Empresa<input name="empresa" list="dl-cat-emp" autocomplete="off" required></label><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option>${t}</option>`).join("")}</select></label></div>
-        <datalist id="dl-cat-emp">${empresas.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
-        <label>Nombre<input name="nombre" required autocomplete="off" placeholder="Ej. RRU 5512"></label>
-        <div class="dos"><label>Marca<input name="marca" autocomplete="off"></label><label>Modelo<input name="modelo" autocomplete="off"></label></div>
-        <div class="tres"><label>Dimensiones (mm)<input name="dimensiones" autocomplete="off" placeholder="480 x 356 x 140"></label><label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal"></label><label>Peso (kg)<input name="peso" inputmode="decimal"></label></div>
-        <label>Nota<input name="nota" autocomplete="off"></label>
-        <p class="error" id="cat-error" hidden></p>
-        <button class="boton boton-primario" type="submit">Agregar al catálogo</button>
-      </form></details>` : ""}
-    ${[...grupos.entries()].sort(([a], [b]) => (esAntel(b) - esAntel(a)) || a.localeCompare(b, "es")).map(([emp, l]) => `<h3>${esc(emp)} <small class="nota">${l.length}</small></h3>
-      <ul class="med-lista cat-lista">${l.map((c) => `<li class="cat-item"><span><b>${esc(c.nombre)}</b> <span class="med-chip">${esc(c.tipo || "")}</span>
-        <small>${[c.marca, c.modelo !== c.nombre ? c.modelo : "", medidasCat(c), c.peso != null ? pesoTxt(c.peso) : "sin peso", c.nota].filter(Boolean).map(esc).join(" · ")}</small>
-        <small class="nota">Agregado por ${esc(c.creado_por || "—")}${c.creado ? `, ${fecha(String(c.creado).slice(0, 10))}` : ""}</small></span>
-        ${puede ? `<button type="button" class="quitar" data-cat-borrar="${c.id}" aria-label="Eliminar ${esc(c.nombre)}">✕</button>` : ""}</li>`).join("")}</ul>`).join("")}`;
-  const f = $("#cat-form", p);
-  if (f) f.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const err = $("#cat-error", p); err.hidden = true;
-    const d = Object.fromEntries(new FormData(f));
-    if (!d.empresa.trim() || !d.nombre.trim()) { err.textContent = "Falta la empresa o el nombre."; err.hidden = false; return; }
-    for (const k of ["peso", "diametro_cm"]) d[k] = numCarga(d[k]);
-    try { await S.api.catalogoCrear(d); aviso(`${d.nombre} agregado al catálogo`); abrirCatalogo(volver); }
-    catch (e) { err.textContent = e.message; err.hidden = false; }
+  let cat, reg = [];
+  try { [cat, reg] = await Promise.all([S.api.catalogo(), S.api.registroCatalogo().catch(() => [])]); }
+  catch (e) { p.querySelector(".med-cuerpo").innerHTML = `<p class="error">${e.message === "FALTA_PARTE51" ? "Para el catálogo falta preparar la base (db/esquema.sql)." : esc(e.message)}</p>`; return; }
+  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.flatMap(empresasDe)])];
+  const F = filtro;
+  const pintar = () => {
+    const t = normal(F.texto);
+    const lista = cat.filter((c) => usaEmpresa(c, F.empresa) && (!F.tipo || (c.tipo || "Otro") === F.tipo)
+      && (!t || normal([c.nombre, c.marca, c.modelo, c.dimensiones].join(" ")).includes(t)));
+    const grupos = new Map();
+    for (const c of lista) { const k = c.tipo || "Otro"; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(c); }
+    p.querySelector(".med-cuerpo").innerHTML = `<p class="nota">Equipos que se instalan en las estructuras, con su peso y las empresas que los usan. Al cargar las cargas reales se eligen de acá.${puede ? " Tocá un objeto para cambiarlo." : ""}</p>
+      <div class="cat-filtros"><select id="cat-f-emp"><option value="">Todas las empresas</option>${empresas.map((e) => `<option ${e === F.empresa ? "selected" : ""}>${esc(e)}</option>`).join("")}</select>
+        <select id="cat-f-tipo"><option value="">Todos los tipos</option>${TIPOS_OBJETO.map((x) => `<option ${x === F.tipo ? "selected" : ""}>${x}</option>`).join("")}</select>
+        <input id="cat-f-txt" type="search" placeholder="Buscar nombre, marca o modelo" value="${esc(F.texto)}"></div>
+      <p class="nota">${lista.length} de ${cat.length} objetos</p>
+      ${[...grupos.entries()].sort(([a], [b]) => TIPOS_OBJETO.indexOf(a) - TIPOS_OBJETO.indexOf(b)).map(([tipo, l]) => `<h3>${esc(tipo)} <small class="nota">${l.length}</small></h3>
+        <ul class="med-lista cat-lista">${l.map((c) => `<li><button type="button" class="cat-item" data-cat-obj="${c.id}" ${puede ? "" : "disabled"}><span><b>${esc(c.nombre)}</b> ${empresasDe(c).map((e) => `<span class="med-chip">${esc(e)}</span>`).join(" ")}
+          <small>${[c.marca, c.modelo && c.modelo !== c.nombre ? c.modelo : "", medidasCat(c), c.peso != null ? pesoTxt(c.peso) : "sin peso", c.nota].filter(Boolean).map(esc).join(" · ")}</small>
+          <small class="nota">${c.modificado_por ? `Cambiado por ${esc(c.modificado_por)}${c.modificado ? `, ${fecha(String(c.modificado).slice(0, 10))}` : ""}` : `Agregado por ${esc(c.creado_por || "—")}${c.creado ? `, ${fecha(String(c.creado).slice(0, 10))}` : ""}`}</small></span></button></li>`).join("")}</ul>`).join("")}
+      ${reg.length ? `<details class="ob-registro"><summary>Registro del catálogo (${reg.length})</summary><ul>${reg.map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>` : ""}`;
+    const q = (id) => $(id, p);
+    q("#cat-f-emp").onchange = (e) => { F.empresa = e.target.value; pintar(); };
+    q("#cat-f-tipo").onchange = (e) => { F.tipo = e.target.value; pintar(); };
+    q("#cat-f-txt").oninput = (e) => { F.texto = e.target.value; const pos = e.target.selectionStart; pintar(); const i = q("#cat-f-txt"); i.focus(); i.setSelectionRange(pos, pos); };
+    p.querySelectorAll("[data-cat-obj]").forEach((b) => (b.onclick = () => editarObjetoCatalogo(cat.find((c) => String(c.id) === b.dataset.catObj), empresas, () => abrirCatalogo(volver, F))));
   };
-  p.querySelectorAll("[data-cat-borrar]").forEach((b) => (b.onclick = async () => {
-    const c = cat.find((x) => String(x.id) === b.dataset.catBorrar);
-    if (!confirm(`¿Eliminar «${c.nombre}» (${c.empresa}) del catálogo? Los objetos ya instalados no cambian, y queda registrado quién lo eliminó.`)) return;
-    try { await S.api.catalogoEliminar(c.id); aviso("Eliminado del catálogo"); abrirCatalogo(volver); } catch (e) { aviso(e.message, true); }
-  }));
+  const nuevo = $("#cat-nuevo", p);
+  if (nuevo) nuevo.onclick = () => editarObjetoCatalogo({ empresas: F.empresa ? [F.empresa] : [], tipo: F.tipo || "Antena" }, empresas, () => abrirCatalogo(volver, F));
+  pintar();
+}
+function editarObjetoCatalogo(c, empresas, volver) {
+  const p = pantallaMedicion(), nuevo = !c.id, elegidas = new Set(empresasDe(c));
+  const campo = (k, t, extra = "") => `<label>${t}<input name="${k}" value="${esc(c[k] ?? "")}" autocomplete="off" ${extra}></label>`;
+  p.innerHTML = `${barraMed(nuevo ? "Objeto nuevo" : esc(c.nombre), "Catálogo", `<button class="boton boton-primario boton-chico" type="button" id="cat-guardar">Guardar</button>`)}
+    <div class="med-cuerpo"><form class="form" id="cat-form" novalidate>
+      <fieldset class="cat-empresas"><legend>Empresas que lo usan</legend>
+        ${empresas.map((e) => `<label class="check"><input type="checkbox" name="emp" value="${esc(e)}" ${elegidas.has(e) ? "checked" : ""}> ${esc(e)}</label>`).join("")}
+        <input name="otra" placeholder="Otra empresa" autocomplete="off"></fieldset>
+      <div class="dos"><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option ${t === (c.tipo || "Otro") ? "selected" : ""}>${t}</option>`).join("")}</select></label>${campo("nombre", "Nombre", 'required placeholder="Ej. RRU 5512"')}</div>
+      <div class="dos">${campo("marca", "Marca")}${campo("modelo", "Modelo")}</div>
+      <div class="tres">${campo("dimensiones", "Dimensiones (mm)", 'placeholder="480 x 356 x 140"')}${campo("diametro_cm", "Diámetro (cm)", 'inputmode="decimal"')}${campo("peso", "Peso (kg)", 'inputmode="decimal"')}</div>
+      ${campo("nota", "Nota")}
+      <p class="error" id="cat-error" hidden></p>
+      ${nuevo ? "" : `<p class="nota">Agregado por ${esc(c.creado_por || "—")}${c.modificado_por ? `; último cambio de ${esc(c.modificado_por)}` : ""}. Los cambios quedan en el registro; los objetos ya instalados no cambian.</p>
+        <button class="boton boton-peligro" type="button" id="cat-borrar">Eliminar del catálogo</button>`}
+    </form></div>`;
+  p.querySelector("[data-volver]").onclick = volver;
+  const f = $("#cat-form", p), err = $("#cat-error", p);
+  $("#cat-guardar", p).onclick = async (ev) => {
+    err.hidden = true;
+    const emps = [...f.querySelectorAll("[name=emp]:checked")].map((x) => x.value);
+    if (f.otra.value.trim()) emps.push(f.otra.value.trim());
+    const d = { empresas: [...new Set(emps)], tipo: f.tipo.value, nombre: f.nombre.value.trim(), marca: f.marca.value.trim(), modelo: f.modelo.value.trim(),
+      dimensiones: f.dimensiones.value.trim(), diametro_cm: numCarga(f.diametro_cm.value), peso: numCarga(f.peso.value), nota: f.nota.value.trim() };
+    if (!d.empresas.length) { err.textContent = "Marcá al menos una empresa."; err.hidden = false; return; }
+    d.empresa = d.empresas[0];   // para una base sin la parte de varias empresas
+    if (!d.nombre) { err.textContent = "Falta el nombre."; err.hidden = false; f.nombre.focus(); return; }
+    const b = ev.currentTarget; b.disabled = true;
+    try {
+      if (nuevo) await S.api.catalogoCrear(d); else await S.api.catalogoEditar(c.id, d);
+      aviso(nuevo ? `${d.nombre} agregado al catálogo` : `${d.nombre} guardado`); volver();
+    } catch (e) {
+      err.textContent = e.message === "FALTA_PARTE52" ? "Para cambiar objetos del catálogo falta actualizar la base (db/esquema.sql)." : e.message;
+      err.hidden = false; b.disabled = false;
+    }
+  };
+  $("#cat-borrar", p)?.addEventListener("click", async () => {
+    if (!confirm(`¿Eliminar «${c.nombre}» del catálogo? Los objetos ya instalados no cambian, y queda registrado quién lo eliminó.`)) return;
+    try { await S.api.catalogoEliminar(c.id); aviso("Eliminado del catálogo"); volver(); } catch (e) { aviso(e.message, true); }
+  });
 }
 
 // ---- pantalla completa

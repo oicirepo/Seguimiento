@@ -641,6 +641,15 @@ body.con-medicion { overflow: hidden; }
 .ob-nuevo { margin: 6px 0 12px; }
 .ob-nuevo summary { list-style: none; display: inline-block; }
 .ob-nuevo summary::-webkit-details-marker { display: none; }
+.cat-filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.cat-filtros input { grid-column: 1 / -1; }
+.cat-filtros select, .cat-filtros input { width: 100%; min-width: 0; box-sizing: border-box; }
+button.cat-item { width: 100%; text-align: left; color: var(--tinta); font: inherit; cursor: pointer; }
+button.cat-item:disabled { cursor: default; opacity: 1; }
+.cat-empresas { border: 1px solid var(--linea); border-radius: 10px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.cat-empresas legend { padding: 0 4px; font-size: 13px; color: var(--tinta-suave); }
+.cat-empresas .check { display: inline-flex; align-items: center; gap: 6px; }
+.cat-empresas input[name=otra] { flex: 1; min-width: 9em; }
 .cat-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 10px; background: var(--superficie); }
 .cat-item > span { display: grid; gap: 3px; }
 .cat-item small { color: var(--tinta-suave); }

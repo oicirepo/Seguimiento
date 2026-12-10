@@ -257,6 +257,16 @@ async function crearNeon() {
     },
     async catalogoCrear(obj) { return chequear(await neon.rpc("catalogo_crear", { p: obj }), "Agregar al catálogo"); },
     async catalogoEliminar(id) { chequear(await neon.rpc("catalogo_eliminar", { p_id: id }), "Eliminar del catálogo"); },
+    // catálogo editable y con varias empresas por objeto (sql/parte52)
+    async catalogoEditar(id, obj) {
+      const { error } = await neon.rpc("catalogo_editar", { p_id: id, p: obj });
+      if (error) throw new Error(/catalogo_editar|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE52" : error.message);
+    },
+    async registroCatalogo() {
+      const { data, error } = await neon.rpc("registro_catalogo");
+      if (error) return [];
+      return data || [];
+    },
     async objetoAgregar(estructuraId, obj) { return chequear(await neon.rpc("objeto_agregar", { p_estructura: estructuraId, p: obj }), "Agregar objeto"); },
     async objetoRetirar(id, nota) { chequear(await neon.rpc("objeto_retirar", { p_id: id, p_nota: nota || null }), "Retirar objeto"); },
     async objetoResolver(id, aprobar, nota) { chequear(await neon.rpc("objeto_resolver", { p_id: id, p_aprobar: aprobar, p_nota: nota || null }), "Resolver propuesta"); },
@@ -442,7 +452,7 @@ function crearDemo() {
     { id: oid++, empresa: "Tigo", tipo: "Antena", nombre: "Antena AQU4518R23", marca: "Huawei", modelo: "AQU4518R23", dimensiones: "1499 x 429 x 196", peso: 27.8 },
     { id: oid++, empresa: "Claro", tipo: "Radioenlace", nombre: "Radioenlace Ø120 Andrew VHLP4-11W/A", marca: "Andrew", modelo: "VHLP4-11W/A", diametro_cm: 120, peso: 52 },
     { id: oid++, empresa: "Antel", tipo: "Antena", nombre: "Antena sectorial 4G", dimensiones: "1500 x 400 x 150", peso: 20 },
-  ].map((x) => ({ creado_por: "Relevamiento inicial", ...x }));
+  ].map((x) => ({ creado_por: "Relevamiento inicial", empresas: [x.empresa], ...x }));
   const objDemo = [], regDemo = [];
   let hid = 1, cid = 1;
   const hitos = [], cuaderno = [];
@@ -572,8 +582,10 @@ function crearDemo() {
         registro: structuredClone(regDemo.filter((x) => x.estructura_id === id)).reverse(), oficina, yo: yo.nombre };
     },
     async catalogo() { await espera(); return structuredClone(catDemo.filter((x) => !x.eliminado)); },
-    async catalogoCrear(p) { await espera(); const x = { ...p, id: oid++, creado_por: yo.nombre, creado: new Date().toISOString() }; catDemo.push(x); return x.id; },
+    async catalogoCrear(p) { await espera(); const x = { ...p, empresa: p.empresas?.[0] || p.empresa, id: oid++, creado_por: yo.nombre, creado: new Date().toISOString() }; catDemo.push(x); return x.id; },
     async catalogoEliminar(id) { await espera(); const x = catDemo.find((c) => c.id === id); if (x) { x.eliminado = new Date().toISOString(); x.eliminado_por = yo.nombre; } },
+    async catalogoEditar(id, p) { await espera(); const x = catDemo.find((c) => c.id === id); Object.assign(x, p, { empresa: p.empresas[0], modificado_por: yo.nombre, modificado: new Date().toISOString() }); },
+    async registroCatalogo() { await espera(); return []; },
     async objetoAgregar(est, p) {
       await espera();
       const oficina = yo.rol === "EDITOR";
