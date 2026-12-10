@@ -935,3 +935,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 
 /* botones del mapa: al pasar el mouse, gris (Leaflet los pintaba de blanco y se perdía el ícono) */
 .leaflet-bar a:hover, .leaflet-bar a:focus { background-color: var(--elevado-hover); color: var(--tinta); }
+
+/* perfil de mástil: las dos variantes de verticalidad */
+.pf-variante { margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
+.pf-variante small { font-weight: 400; color: var(--tinta-suave); margin-left: 6px; }
