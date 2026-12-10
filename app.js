@@ -6756,7 +6756,7 @@ function enlazarElegirPerfil(p, o, C, pintar, volver) {
 
 // ---- cargas reales: los objetos instalados en la estructura (cositio y Antel), con propuestas y registro
 const EMPRESAS_BASE = ["Antel", "Tigo", "Claro"];
-const TIPOS_OBJETO = ["Antena", "RRU", "AAU", "Radioenlace", "Cámara", "Otro"];
+const TIPOS_OBJETO = ["Antena", "Radio", "Radioenlace", "Cámara", "Otro"];   // RRU y AAU son radios
 const ACCIONES_OBJ = {
   instalar: "instaló", retirar: "retiró", proponer_instalar: "propuso instalar", proponer_retiro: "propuso retirar",
   aprobar_instalacion: "aprobó instalar", rechazar_instalacion: "rechazó instalar", aprobar_retiro: "aprobó retirar",

@@ -448,7 +448,7 @@ function crearDemo() {
   // catálogo de ejemplo (el real se carga en la base)
   let oid = 1;
   const catDemo = [
-    { id: oid++, empresa: "Tigo", tipo: "RRU", nombre: "RRU 5512", dimensiones: "480 x 356 x 140", peso: 25 },
+    { id: oid++, empresa: "Tigo", tipo: "Radio", nombre: "RRU 5512", dimensiones: "480 x 356 x 140", peso: 25 },
     { id: oid++, empresa: "Tigo", tipo: "Antena", nombre: "Antena AQU4518R23", marca: "Huawei", modelo: "AQU4518R23", dimensiones: "1499 x 429 x 196", peso: 27.8 },
     { id: oid++, empresa: "Claro", tipo: "Radioenlace", nombre: "Radioenlace Ø120 Andrew VHLP4-11W/A", marca: "Andrew", modelo: "VHLP4-11W/A", diametro_cm: 120, peso: 52 },
     { id: oid++, empresa: "Antel", tipo: "Antena", nombre: "Antena sectorial 4G", dimensiones: "1500 x 400 x 150", peso: 20 },
