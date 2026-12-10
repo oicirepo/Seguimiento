@@ -353,12 +353,12 @@ const RIENDAS_DEMO = { 100: [["1", "1/2 19h", 1000], ["2", "1/2 19h", 1000], ["3
   60: [["1", "1/2 19h", 1000], ["2", "1/2 19h", 1000], ["3", "5/8 19h", 1500], ["4d", "3/4 19h", 2500], ["4i", "3/4 19h", 2500]] };
 const NIVELES_DEMO = { 100: [[2, "Base"], [15, "Rienda"], [30, "Rienda"], [45, "Rienda"], [60, "Rienda"], [75, "Rienda"], [87, "Antirrotor"], [97, "Antirrotor"], [100, ""]],
   60: [[2, "Base"], [15, "Rienda"], [30, "Rienda"], [45, "Rienda"], [57, "Antirrotor"], [60, ""]] };
-// un perfil por mástil, con las dos variantes de verticalidad: riendas y antirrotor, y completa (con empalmes)
+// un perfil por mástil: niveles de riendas y antirrotor, y los empalmes que se suman en la verticalidad completa
 const mastilDemo = (m, n) => ({
   id: `6c0d5d2e-${String(n).padStart(4, "0")}-4a3e-9a51-000000000${m === 100 ? "100" : "060"}`,
   nombre: `Mástil de ejemplo ${m} m`, tipo: "mastil",
   datos: { fabricante: "Ejemplo", altura_m: m, licitaciones: "P000001", medio_parante: "", desplome_admisible: "",
-    niveles: nivelesDemo(NIVELES_DEMO[m], false), niveles_completa: nivelesDemo(NIVELES_DEMO[m], true), tolerancia: 30, anclajes: ["A", "B", "C"],
+    niveles: nivelesDemo(NIVELES_DEMO[m], false), empalmes: nivelesDemo(NIVELES_DEMO[m], true).filter((n) => n.nombre === "Empalme"), tolerancia: 30, anclajes: ["A", "B", "C"],
     riendas: RIENDAS_DEMO[m].map(([nombre, tipo, nominal]) => ({ nombre, tipo, nominal })) } });
 export const PERFILES_BASE = [
   { id: "6c0d5d2e-0001-4a3e-9a51-000000000040", nombre: "Monopolo de ejemplo 40 m", tipo: "monopolo",
