@@ -966,3 +966,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 
 /* medidas: el radioenlace lleva solo el diámetro; los demás, ancho, profundidad y alto */
 .dims-caja[hidden], .dims-diam[hidden], .dims-nota[hidden], .dims-nota-re[hidden] { display: none !important; }
+
+/* Verticalidad, Tensiones y Cargas: fuera de la cabecera fija, se van con el scroll */
+.ficha-herramientas { padding: 12px 16px; }
+.ficha-herramientas .herramientas { margin-top: 0; }

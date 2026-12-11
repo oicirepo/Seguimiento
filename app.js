@@ -969,8 +969,9 @@ function pintarFichaMant(o) {
         ${atajo(o.planos, "planos", "Planos")}
         ${atajo(o.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${o.lat}%2C${o.lon}&travelmode=driving` : "", "maps", "Maps")}
         ${atajo(o.lat != null ? `https://waze.com/ul?ll=${o.lat},${o.lon}&navigate=yes` : "", "waze", "Waze")}
-      </div>${herramientasHtml("estructura", o)}
+      </div>
     </div>
+    ${herramientasBloque("estructura", o)}
     <div class="ficha-bloque">
       <h2>Inspecciones</h2>
       ${hitos}
@@ -3099,7 +3100,7 @@ function pintarFicha(tipo, o, hitos, notas) {
       ${boton(o.planos, "planos", "Planos")}
       ${boton(o.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${o.lat}%2C${o.lon}&travelmode=driving` : "", "maps", "Maps")}
       ${boton(o.lat != null ? `https://waze.com/ul?ll=${o.lat},${o.lon}&navigate=yes` : "", "waze", "Waze")}
-    </div>${herramientasHtml(tipo, o)}`;
+    </div>`;
 
   const opciones = [["PROY", "Proyecto"], ["CONS", "En obra"], ["FIN", "Terminada"]]
     .map(([v, n]) => `<option value="${v}" ${o.estado === v ? "selected" : ""}>${n}</option>`).join("");
@@ -3114,6 +3115,7 @@ function pintarFicha(tipo, o, hitos, notas) {
       <p class="etapa-actual">${simbolo(tipo, o, cat)}${esc(c.nombre)} <small>${esc(detalle)}</small></p>
       ${enlaces}
     </div>
+    ${herramientasBloque(tipo, o)}
 
     <div class="ficha-bloque">
       ${ayudamemoriaHtml(o, tipo)}
@@ -6673,7 +6675,8 @@ function guardarBorrador() {
 }
 function quitarBorrador(id) { const t = leerBorradores(); delete t[id]; escribirJSON(CLAVE_BORRADORES, t); }
 
-// ---- botones en la ficha
+// ---- botones en la ficha (debajo de la cabecera fija: se van con el scroll)
+const herramientasBloque = (tipo, o) => { const h = herramientasHtml(tipo, o); return h ? `<div class="ficha-bloque ficha-herramientas">${h}</div>` : ""; };
 function herramientasHtml(tipo, o) {
   if (tipo !== "estructura") return "";
   // mismos botones que Planos, Maps y Waze, dos por renglón: arriba las mediciones, abajo las dos cargas (en Proyectos y en Mantenimiento)
