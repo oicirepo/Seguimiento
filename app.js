@@ -6667,14 +6667,13 @@ function quitarBorrador(id) { const t = leerBorradores(); delete t[id]; escribir
 // ---- botones en la ficha
 function herramientasHtml(tipo, o) {
   if (tipo !== "estructura") return "";
-  // mismos botones que Planos, Maps y Waze: dos por renglón; en los mástiles, Cargas va en el renglón de abajo
+  // mismos botones que Planos, Maps y Waze, dos por renglón: arriba las mediciones, abajo las dos cargas (en Proyectos y en Mantenimiento)
   const b = (t, icono, txt, ayuda = txt) => `<button class="atajo herramienta" type="button" data-medir="${t}" title="${ayuda}">${icono}<span>${txt}</span></button>`;
-  const cargas = S.modo === "mant"
-    ? `<button class="atajo herramienta" type="button" data-cargas="reales">${ICONO.cargas}<span>Cargas reales</span></button>`
-    : `<button class="atajo herramienta" type="button" data-cargas="previstas">${ICONO.cargas}<span>Cargas previstas</span></button>`;
+  const c = (cual, txt) => `<button class="atajo herramienta" type="button" data-cargas="${cual}">${ICONO.cargas}<span>${txt}</span></button>`;
   const mastil = tipoEstructura(o) !== "monopolo";
-  return `<div class="herramientas${mastil ? " tres" : ""}">${mastil ? b("verticalidad_mastil", ICONO.verticalidad, "Verticalidad") + b("tension_riendas", ICONO.tension, "Tensiones", "Tensión de riendas")
-    : b("verticalidad_monopolo", ICONO.verticalidad, "Verticalidad")}${cargas}</div>`;
+  const medir = mastil ? b("verticalidad_mastil", ICONO.verticalidad, "Verticalidad") + b("tension_riendas", ICONO.tension, "Tensiones", "Tensión de riendas")
+    : b("verticalidad_monopolo", ICONO.verticalidad, "Verticalidad").replace('class="atajo herramienta"', 'class="atajo herramienta ancho"');
+  return `<div class="herramientas">${medir}${c("previstas", "Cargas previstas")}${c("reales", "Cargas reales")}</div>`;
 }
 function enlazarHerramientas(ficha, tipo, o) {
   ficha.querySelectorAll("[data-cargas]").forEach((b) => (b.onclick = () => abrirCargas(o, b.dataset.cargas)));
