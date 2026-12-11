@@ -2968,7 +2968,8 @@ const ICONO = {
   // herramientas de la estructura, en el mismo trazo que Maps y Waze
   verticalidad: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="3.6" r="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 13h5l1 2.5L12 21l-3.5-5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   tension: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.5 8 2.5 12l4 4M17.5 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  cargas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14M8.5 21h7M8.5 8.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="3" width="4.5" height="10" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="15.5" y="3" width="4.5" height="10" rx="1.2" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  cargas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14M8.5 21h7M8.5 8.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="3" width="4.5" height="10" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><rect x="15.5" y="3" width="4.5" height="10" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  cargasReales: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14M8.5 21h7M8.5 8.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="3" width="4.5" height="10" rx="1.2" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><rect x="15.5" y="3" width="4.5" height="10" rx="1.2" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   copiar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
 function atajo(href, icono, texto) {
@@ -6669,7 +6670,7 @@ function herramientasHtml(tipo, o) {
   if (tipo !== "estructura") return "";
   // mismos botones que Planos, Maps y Waze, dos por renglón: arriba las mediciones, abajo las dos cargas (en Proyectos y en Mantenimiento)
   const b = (t, icono, txt, ayuda = txt) => `<button class="atajo herramienta" type="button" data-medir="${t}" title="${ayuda}">${icono}<span>${txt}</span></button>`;
-  const c = (cual, txt) => `<button class="atajo herramienta" type="button" data-cargas="${cual}">${ICONO.cargas}<span>${txt}</span></button>`;
+  const c = (cual, txt) => `<button class="atajo herramienta" type="button" data-cargas="${cual}">${cual === "reales" ? ICONO.cargasReales : ICONO.cargas}<span>${txt}</span></button>`;
   const mastil = tipoEstructura(o) !== "monopolo";
   const medir = mastil ? b("verticalidad_mastil", ICONO.verticalidad, "Verticalidad") + b("tension_riendas", ICONO.tension, "Tensiones", "Tensión de riendas")
     : b("verticalidad_monopolo", ICONO.verticalidad, "Verticalidad").replace('class="atajo herramienta"', 'class="atajo herramienta ancho"');
