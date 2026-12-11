@@ -2965,6 +2965,10 @@ const ICONO = {
   planos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   maps: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5s-6.5-6.2-6.5-11.3a6.5 6.5 0 0 1 13 0c0 5.1-6.5 11.3-6.5 11.3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="10.2" r="2.4" fill="currentColor"/></svg>',
   waze: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 20.5 12 16.3 4 20.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  // herramientas de la estructura, en el mismo trazo que Maps y Waze
+  verticalidad: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18M5 21h6M8 4h9M17 4v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="m17 12-2.3 4h4.6z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+  tension: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M4 21h6M7 5l11.5 14.5M7 11.5l7.5 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="20" r="1.8" fill="currentColor"/></svg>',
+  cargas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14M8.5 21h7M8.5 8.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="3" width="4.5" height="10" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="15.5" y="3" width="4.5" height="10" rx="1.2" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   copiar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 5.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
 function atajo(href, icono, texto) {
@@ -6663,12 +6667,14 @@ function quitarBorrador(id) { const t = leerBorradores(); delete t[id]; escribir
 // ---- botones en la ficha
 function herramientasHtml(tipo, o) {
   if (tipo !== "estructura") return "";
-  const b = (t, txt) => `<button class="herramienta" type="button" data-medir="${t}">${ICONO.medir}<span>${txt}</span></button>`;
+  // mismos botones que Planos, Maps y Waze: dos por renglón; en los mástiles, Cargas va en el renglón de abajo
+  const b = (t, icono, txt, ayuda = txt) => `<button class="atajo herramienta" type="button" data-medir="${t}" title="${ayuda}">${icono}<span>${txt}</span></button>`;
   const cargas = S.modo === "mant"
-    ? `<button class="herramienta" type="button" data-cargas="reales">${ICONO_CARGAS}<span>Cargas reales</span></button>`
-    : `<button class="herramienta" type="button" data-cargas="previstas">${ICONO_CARGAS}<span>Cargas previstas</span></button>`;
-  return `<div class="herramientas">${tipoEstructura(o) === "monopolo" ? b("verticalidad_monopolo", "Verticalidad")
-    : b("verticalidad_mastil", "Verticalidad") + b("tension_riendas", "Tensión de riendas")}${cargas}</div>`;
+    ? `<button class="atajo herramienta" type="button" data-cargas="reales">${ICONO.cargas}<span>Cargas reales</span></button>`
+    : `<button class="atajo herramienta" type="button" data-cargas="previstas">${ICONO.cargas}<span>Cargas previstas</span></button>`;
+  const mastil = tipoEstructura(o) !== "monopolo";
+  return `<div class="herramientas${mastil ? " tres" : ""}">${mastil ? b("verticalidad_mastil", ICONO.verticalidad, "Verticalidad") + b("tension_riendas", ICONO.tension, "Tensiones", "Tensión de riendas")
+    : b("verticalidad_monopolo", ICONO.verticalidad, "Verticalidad")}${cargas}</div>`;
 }
 function enlazarHerramientas(ficha, tipo, o) {
   ficha.querySelectorAll("[data-cargas]").forEach((b) => (b.onclick = () => abrirCargas(o, b.dataset.cargas)));
@@ -6847,7 +6853,7 @@ async function abrirObjetos(o) {
     cuerpo.innerHTML = `
       <p class="nota">${oficina ? `Los objetos de cositio los carga la oficina; los de ${esc(propia)} también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos.`
         : `Podés proponer instalar o retirar objetos de ${esc(propia)}. La oficina de mantenimiento los aprueba.`}</p>
-      ${pendientes.length ? `<h3>Pendientes de aprobar (${pendientes.length})</h3><ul class="ob-pendientes">${pendientes.map((x) => `<li>
+      ${pendientes.length ? `<h3>Pendientes de aprobar (${pendientes.length})</h3><ul class="ob-pendientes">${[...pendientes].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map((x) => `<li>
         <span><b>${x.estado === "propuesto" ? "Instalar" : "Retirar"}</b> ${desc(x)} <span class="med-chip">${esc(x.empresa)}</span><br><small>Propuesto por ${esc(x.propuesto_por || "—")}${x.propuesto ? `, ${fechaHora(x.propuesto)}` : ""}${x.nota ? ` · ${esc(x.nota)}` : ""}</small></span>
         <span class="ob-botones">${oficina ? `<button type="button" class="boton boton-chico boton-primario" data-resolver="${x.id}:1">Aprobar</button><button type="button" class="boton boton-chico" data-resolver="${x.id}:0">Rechazar</button>`
           : x.estado === "propuesto" && x.propuesto_por === yo ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Cancelar</button>` : '<small class="nota">esperando a la oficina</small>'}</span></li>`).join("")}</ul>` : ""}
@@ -7635,6 +7641,21 @@ function enlazarMedicion(p, m) {
     else d[clave][Number(i)][k] = inp.value;
     cambio();
   }));
+  p.querySelectorAll('[data-fila$=":altura"]').forEach((inp) => inp.addEventListener("change", () => {
+    const clave = inp.dataset.fila.split(":")[0];
+    if (clave === "niveles" && ordenarPorAltura("niveles", d.niveles)) { m.cambiado = true; guardarBorrador(); pintarMedicion(); }
+    if (clave === "tramos") {
+      // los tramos van con sus lecturas de los dos lados
+      const orden = d.tramos.map((t, i) => i);
+      const h = (i) => { const n = numeroCampo(d.tramos[i].altura); return n == null || isNaN(n) ? null : n; };
+      orden.sort((a, b) => (h(a) == null) - (h(b) == null) || h(a) - h(b));
+      if (orden.some((x, i) => x !== i)) {
+        d.tramos = orden.map((i) => d.tramos[i]);
+        LADOS.forEach((l) => { if (d[l]) d[l] = orden.map((i) => d[l][i]); });
+        m.cambiado = true; guardarBorrador(); pintarMedicion();
+      }
+    }
+  }));
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
     cambiarFilas(m, b.dataset.agregar, "agregar"); m.cambiado = true; guardarBorrador(); pintarMedicion(); enfocarFilaNueva($("#medicion"), b.dataset.agregar);
   }));
@@ -7864,7 +7885,8 @@ function editarPerfil(pf, volver) {
     const limpio = (v) => (v === "" || v == null ? "" : isNaN(numeroCampo(v)) ? v : numeroCampo(v));
     const datos = structuredClone(d);
     datos.altura_m = limpio(datos.altura_m);
-    for (const c of ["cargas", "niveles", "empalmes"]) ordenarPorAltura(c, datos[c]);
+    for (const c of ["cargas", "niveles", "empalmes", "tramos"]) ordenarPorAltura(c, datos[c]);
+    datos.riendas?.sort((a, b) => String(a.nombre ?? "").localeCompare(String(b.nombre ?? ""), "es", { numeric: true }));
     for (const c of ["tramos", "niveles", "empalmes", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad", "peso"]) if (k in f) f[k] = limpio(f[k]); });
     // una carga sin antena ni medidas no se guarda (el nombre de la antena queda tal cual, como en el ART)
     datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
