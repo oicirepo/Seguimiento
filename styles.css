@@ -962,3 +962,6 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .form .cuatro label { min-width: 0; font-size: 13px; }
 .form .cuatro input { width: 100%; min-width: 0; box-sizing: border-box; }
 @media (max-width: 480px) { .form .cuatro, .ob-form .cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* medidas: el radioenlace lleva solo el diámetro; los demás, ancho, profundidad y alto */
+.dims-caja[hidden], .dims-diam[hidden], .dims-nota[hidden], .dims-nota-re[hidden] { display: none !important; }

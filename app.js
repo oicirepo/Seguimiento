@@ -6818,13 +6818,16 @@ function dimsDe(x) {
 const textoDims = (d) => [d.ancho != null || d.prof != null || d.alto != null ? `ancho ${d.ancho ?? "—"} · prof. ${d.prof ?? "—"} · alto ${d.alto ?? "—"} mm` : "",
   d.diam != null ? `Ø ${numero(d.diam, 0)} cm` : ""].filter(Boolean).join(" · ");
 const medidasCat = (c) => (c ? textoDims(dimsDe(c)) : "");
-// los cuatro campos, con el valor de un objeto
-const camposDims = (d = {}, dis = "") => `<div class="cuatro">
+// los campos de medidas, con el valor de un objeto: ancho, profundidad y alto; el diámetro, solo para los radioenlaces
+const camposDims = (d = {}, dis = "") => `<div class="tres dims-caja">
   <label>Ancho (mm)<input name="ancho_mm" inputmode="decimal" value="${d.ancho ?? ""}" ${dis}></label>
   <label>Profundidad (mm)<input name="prof_mm" inputmode="decimal" value="${d.prof ?? ""}" ${dis}></label>
-  <label>Alto (mm)<input name="alto_mm" inputmode="decimal" value="${d.alto ?? ""}" ${dis}></label>
-  <label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal" value="${d.diam ?? ""}" ${dis}></label></div>`;
-const leerDims = (f) => { const v = (k) => numCarga(f[k].value); const d = { ancho_mm: v("ancho_mm"), prof_mm: v("prof_mm"), alto_mm: v("alto_mm"), diametro_cm: v("diametro_cm") };
+  <label>Alto (mm)<input name="alto_mm" inputmode="decimal" value="${d.alto ?? ""}" ${dis}></label></div>
+  <div class="dos dims-diam" hidden><label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal" value="${d.diam ?? ""}" ${dis}></label></div>`;
+// muestra los campos que van con el tipo: radioenlace → diámetro; los demás → ancho, profundidad y alto
+const ajustarDims = (f, tipo) => { const re = tipo === "Radioenlace";
+  f.querySelectorAll(".dims-caja, .dims-nota").forEach((x) => (x.hidden = re)); f.querySelectorAll(".dims-diam, .dims-nota-re").forEach((x) => (x.hidden = !re)); };
+const leerDims = (f) => { const oculto = (k) => f[k].closest("[hidden]"); const v = (k) => (oculto(k) ? null : numCarga(f[k].value)); const d = { ancho_mm: v("ancho_mm"), prof_mm: v("prof_mm"), alto_mm: v("alto_mm"), diametro_cm: v("diametro_cm") };
   // texto también, para una base sin los campos nuevos (alto x ancho x prof., como el pliego)
   const txt = d.alto_mm != null || d.ancho_mm != null || d.prof_mm != null ? `${d.alto_mm ?? "—"} x ${d.ancho_mm ?? "—"} x ${d.prof_mm ?? "—"}` : d.diametro_cm != null ? `Ø ${d.diametro_cm} cm` : "";
   return { ...d, texto: txt }; };
@@ -6909,6 +6912,7 @@ async function abrirObjetos(o) {
     enlazarElegirPerfil(p, o, C, pintar, () => abrirObjetos(o));
     const f = $("#ob-form", p);
     const elegido = () => cat.find((c) => String(c.id) === f.objeto.value);
+    const dimsSegunTipo = () => ajustarDims(f, elegido()?.tipo || C.tipo || (C.editando ? cat.find((c) => String(c.id) === String(C.editando.objeto_id))?.tipo : "") || "");
     const volverAlForm = () => { pintar(); $("#ob-form", p)?.scrollIntoView({ block: "nearest" }); };
     f.empresa.onchange = () => { C.empresa = f.empresa.value; volverAlForm(); };
     f.tipo.onchange = () => { C.tipo = f.tipo.value; volverAlForm(); $("#ob-form [name=objeto]", p)?.focus(); };
@@ -6916,6 +6920,7 @@ async function abrirObjetos(o) {
       const c = elegido(), otro = f.objeto.value === "otro";
       $(".ob-nombre", p).hidden = !otro;
       if (c) { f.peso.value = c.peso ?? ""; ponerDims(f, dimsDe(c)); }
+      dimsSegunTipo();
       if (otro) f.nombre.focus();
     };
     f.onsubmit = async (ev) => {
@@ -6948,6 +6953,7 @@ async function abrirObjetos(o) {
       if (enCat) f.objeto.value = String(enCat.id); else { f.objeto.value = "otro"; $(".ob-nombre", p).hidden = false; f.nombre.value = x.nombre; }
       f.altura.value = x.altura ?? ""; f.cantidad.value = x.cantidad ?? 1; f.peso.value = x.peso ?? ""; ponerDims(f, dimsDe(x)); f.nota.value = x.nota || "";
     }
+    dimsSegunTipo();
     $("#ob-cancelar", p)?.addEventListener("click", () => { C.editando = null; C.empresa = ""; C.tipo = ""; pintar(); });
     p.querySelectorAll("[data-editar-obj]").forEach((b) => (b.onclick = () => {
       const x = objs.find((y) => String(y.id) === b.dataset.editarObj);
@@ -7047,7 +7053,7 @@ function editarObjetoCatalogo(c, empresas, volver) {
       <div class="dos"><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option ${t === (c.tipo || "Otro") ? "selected" : ""}>${t}</option>`).join("")}</select></label>${campo("nombre", "Nombre", 'required placeholder="Ej. RRU 5512"')}</div>
       <div class="dos">${campo("marca", "Marca")}${campo("modelo", "Modelo")}</div>
       ${camposDims(dimsDe(c))}
-      <p class="nota">Ancho y profundidad dan la planta; ancho y alto, el alzado. Los radioenlaces llevan el diámetro.</p>
+      <p class="nota dims-nota">Ancho y profundidad dan la planta; ancho y alto, el alzado.</p><p class="nota dims-nota-re" hidden>El radioenlace se dibuja con su diámetro.</p>
       ${campo("peso", "Peso (kg)", 'inputmode="decimal"')}
       ${campo("nota", "Nota")}
       <p class="error" id="cat-error" hidden></p>
@@ -7056,6 +7062,7 @@ function editarObjetoCatalogo(c, empresas, volver) {
     </form></div>`;
   p.querySelector("[data-volver]").onclick = volver;
   const f = $("#cat-form", p), err = $("#cat-error", p);
+  ajustarDims(f, f.tipo.value); f.tipo.onchange = () => ajustarDims(f, f.tipo.value);
   $("#cat-guardar", p).onclick = async (ev) => {
     err.hidden = true;
     const emps = [...f.querySelectorAll("[name=emp]:checked")].map((x) => x.value);
