@@ -167,7 +167,7 @@ const S = {
   f: { mias: false, texto: "", director: "", licitacion: "", estructura: "", sub: "", anio: "" },
   abierta: null, tab: "capas",
   mapa: null, base: {}, marcadores: new Map(), primeraVez: true,
-  baseNombre: "Gris (como QGIS)", deptosOn: true, callesGris: 0.3,
+  baseNombre: "Gris", deptosOn: true, callesGris: 0.3, callesClaro: 0.6,
 };
 // Cada usuario es de un sector (obras o mantenimiento): ve los dos, pero edita solo en el suyo.
 // El jefe y el administrador editan en los dos. Sin sql/parte45 todos son de obras.
@@ -184,7 +184,7 @@ function guardarEstado() {
   try {
     localStorage.setItem(CLAVE_ESTADO, JSON.stringify({
       capaOn: S.capaOn, catOn: S.catOn, abiertoArbol: S.abiertoArbol, base: S.baseNombre, deptosOn: S.deptosOn,
-      callesGris: S.callesGris, mias: !!S.f.mias, modo: S.modo,
+      callesGris: S.callesGris, callesClaro: S.callesClaro, mias: !!S.f.mias, modo: S.modo,
     }));
   } catch (e) { /* sin almacenamiento: se usan los valores de siempre */ }
 }
@@ -195,9 +195,10 @@ function leerEstado() {
     for (const k of ["capaOn", "catOn", "abiertoArbol"]) {
       for (const [id, v] of Object.entries(g[k] || {})) if (id in S[k]) S[k][id] = !!v;
     }
-    if (typeof g.base === "string") S.baseNombre = g.base;
+    if (typeof g.base === "string") S.baseNombre = g.base === "Gris (como QGIS)" ? "Gris" : g.base;
     if (typeof g.deptosOn === "boolean") S.deptosOn = g.deptosOn;
     if (typeof g.callesGris === "number") S.callesGris = Math.min(Math.max(g.callesGris, 0), 0.8);
+    if (typeof g.callesClaro === "number") S.callesClaro = Math.min(Math.max(g.callesClaro, 0.1), 1);
     if (g.modo === "obra" || g.modo === "mant") S.modo = g.modo;
   } catch (e) { /* estado guardado inválido: se ignora */ }
 }
@@ -1463,12 +1464,13 @@ function ultimaFicha(tipo, id) {
   return g ? [g.hitos, g.notas] : [null, null];
 }
 
-// ------------------------------------------------------------ mapa base (Gris, Calles, Satélite)
+// ------------------------------------------------------------ mapa base (Gris, Claro, Satélite)
 function cambiarBase(nombre) {
   if (!S.base[nombre]) return;
   S.baseNombre = nombre;
   for (const [k, l] of Object.entries(S.base)) k === nombre ? l.addTo(S.mapa) : l.remove();
   $("#mapa").classList.toggle("fondo-oscuro", nombre.startsWith("Gris"));
+  $("#mapa").classList.toggle("fondo-blanco", nombre === "Claro");
   guardarEstado();
   if (UI.modo === "ajustes" && !UI.plegado) pintarAjustes();
   pintarMenuBase();
@@ -1477,8 +1479,9 @@ function cambiarBase(nombre) {
 function enlazarBase(cont) {
   const r = cont.querySelector("input[name=calles]");
   if (r) r.oninput = () => {
-    S.callesGris = Number(r.value) / 100;
-    S.base["Gris (como QGIS)"].setOpacity(S.callesGris);
+    const v = Number(r.value) / 100;
+    if (S.baseNombre === "Claro") { S.callesClaro = v; S.base["Claro"].setOpacity(v); }
+    else { S.callesGris = v; S.base["Gris"].setOpacity(v); }
     cont.querySelector(".valor-calles").textContent = r.value + "%";
   };
   cont.onchange = (ev) => {
@@ -1492,9 +1495,11 @@ function pintarMenuBase() {
   if (!m) return;
   m.innerHTML = `<p class="ref-titulo">Mapa de fondo</p>
     ${Object.keys(S.base).map((b) => `<label class="opcion-base"><input type="radio" name="base" value="${b}" ${S.baseNombre === b ? "checked" : ""}>
-      <span class="muestra muestra-${b === "Satélite" ? "sat" : b === "Calles" ? "calles" : "gris"}"></span>${b === "Gris (como QGIS)" ? "Gris (como QGIS)" : b}</label>`).join("")}
-    ${S.baseNombre.startsWith("Gris") ? `<label class="rango">Calles en el fondo gris <span class="valor-calles">${Math.round(S.callesGris * 100)}%</span>
-      <input type="range" name="calles" min="0" max="80" step="5" value="${Math.round(S.callesGris * 100)}"></label>` : ""}`;
+      <span class="muestra muestra-${b === "Satélite" ? "sat" : b === "Claro" ? "calles" : "gris"}"></span>${b}</label>`).join("")}
+    ${S.baseNombre === "Gris" ? `<label class="rango">Calles en el fondo gris <span class="valor-calles">${Math.round(S.callesGris * 100)}%</span>
+      <input type="range" name="calles" min="0" max="80" step="5" value="${Math.round(S.callesGris * 100)}"></label>`
+    : S.baseNombre === "Claro" ? `<label class="rango">Calles en el fondo blanco <span class="valor-calles">${Math.round(S.callesClaro * 100)}%</span>
+      <input type="range" name="calles" min="10" max="100" step="5" value="${Math.round(S.callesClaro * 100)}"></label>` : ""}`;
   enlazarBase(m);
 }
 function agregarBotonBase() {
@@ -2874,19 +2879,22 @@ function prepararMapa() {
     const c = S.mapa.getCenter();
     escribirJSON(CLAVE_VISTA, { ...(leerJSON(CLAVE_VISTA) || {}), centro: [c.lat, c.lng], zoom: S.mapa.getZoom() });
   });
-  // Gris como QGIS: calles en escala de grises invertida, muy atenuadas sobre el gris #212121.
-  S.base["Gris (como QGIS)"] = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Gris: calles en escala de grises invertida, muy atenuadas sobre el gris #212121.
+  S.base["Gris"] = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap", className: "tiles-gris", opacity: S.callesGris, crossOrigin: "anonymous" });
-  S.base["Calles"] = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap", crossOrigin: "anonymous" });
+  // Claro: las calles en color, atenuadas sobre blanco
+  S.base["Claro"] = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap", opacity: S.callesClaro, crossOrigin: "anonymous" });
   S.base["Satélite"] = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
     maxZoom: 21, maxNativeZoom: 18, attribution: "Imágenes © Esri", crossOrigin: "anonymous" });
-  if (!S.base[S.baseNombre]) S.baseNombre = "Gris (como QGIS)";
+  if (S.baseNombre === "Calles") S.baseNombre = "Claro";
+  if (!S.base[S.baseNombre]) S.baseNombre = "Gris";
   agregarBotonBase();
   agregarBotonDxf();
   S.base[S.baseNombre].addTo(S.mapa);
   ponerModo();
   $("#mapa").classList.toggle("fondo-oscuro", S.baseNombre.startsWith("Gris"));
+  $("#mapa").classList.toggle("fondo-blanco", S.baseNombre === "Claro");
   // Departamentos va de fondo: su panel queda debajo de los símbolos (que van en markerPane, 600).
   const panel = S.mapa.createPane("deptos");
   panel.style.zIndex = 350;

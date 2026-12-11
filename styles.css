@@ -102,6 +102,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mapa-zona { position: relative; min-height: 0; }
 #mapa { position: absolute; inset: 0; background: #DDE3E6; }
 #mapa.fondo-oscuro { background: var(--fondo); }
+#mapa.fondo-blanco { background: #fff; }
 .mk { background: none; border: 0; }
 .mk svg { display: block; overflow: visible; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
 .mk.activo svg { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #fff); }
