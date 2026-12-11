@@ -970,3 +970,8 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 /* Verticalidad, Tensiones y Cargas: fuera de la cabecera fija, se van con el scroll */
 .ficha-herramientas { padding: 12px 16px; }
 .ficha-herramientas .herramientas { margin-top: 0; }
+
+/* filtro por fecha (Mantenimiento) */
+.filtro-fecha { border: 1px solid var(--linea); border-radius: 8px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; }
+.filtro-fecha legend { padding: 0 4px; color: var(--tinta-suave); font-size: .85rem; }
+.filtro-fecha .nota { margin: 0; }

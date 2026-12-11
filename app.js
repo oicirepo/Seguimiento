@@ -164,7 +164,7 @@ const S = {
   capaOn: { ...Object.fromEntries(CAPAS.map((c) => [c.id, c.on])), relev: true, amoj: true, tri: true, padr: true },
   catOn: Object.fromEntries(CAPAS.flatMap((c) => c.cats.map((k) => [`${c.id}:${k}`, !(c.apagadas || []).includes(k)]))),
   abiertoArbol: Object.fromEntries(CAPAS.map((c) => [c.id, c.on])),
-  f: { mias: false, texto: "", director: "", licitacion: "", estructura: "", sub: "", anio: "" },
+  f: { mias: false, texto: "", director: "", licitacion: "", estructura: "", sub: "", anio: "", fcampo: "", fcond: "antes", fvalor: "" },
   abierta: null, tab: "capas",
   mapa: null, base: {}, marcadores: new Map(), primeraVez: true,
   baseNombre: "Gris", deptosOn: true, callesGris: 0.3, callesClaro: 0.6,
@@ -233,11 +233,19 @@ function pasaFiltros(tipo, o) {
     }
   }
   if (t && ![o.codigo, o.nombre, o.localidad, o.licitacion, o.estructura, o.sala, o.tarea].some((v) => normal(v).includes(t))) return false;
+  if (S.modo === "mant" && filtroFecha()) {
+    // Mantenimiento: una de las fechas antes o después del día elegido (sin esa fecha, no pasa)
+    const v = o[f.fcampo] ? String(o[f.fcampo]).slice(0, 10) : "";
+    if (!v || (f.fcond === "despues" ? v < f.fvalor : v > f.fvalor)) return false;
+  }
   return true;
 }
+// fechas por las que se filtra en Mantenimiento
+const FECHAS_MANT = [["proxima_medicion", "Próxima inspección"], ["fecha_rd", "Recepción definitiva"], ["ultimo_mantenimiento", "Última inspección"], ["fecha_fin", "Fin de obra"]];
+const filtroFecha = () => S.modo === "mant" && !!S.f.fcampo && !!S.f.fvalor;
 // altura de la estructura, sacada del tipo («MÁSTIL 100» → «100»)
 const alturaDe = (o) => (String(o.estructura || "").match(/\d+(?:[.,]\d+)?/) || [""])[0].replace(",", ".");
-const filtrosActivos = () => ["mias", "texto", "director", "licitacion", "estructura", "sub", "anio"].filter((k) => S.f[k]).length;
+const filtrosActivos = () => ["mias", "texto", "director", "licitacion", "estructura", "sub", "anio"].filter((k) => S.f[k]).length + (filtroFecha() ? 1 : 0);
 
 // Una entrada por capa en la que está cada elemento (una estructura terminada sin
 // recepción definitiva aparece en Recepciones y en Terminadas).
@@ -2791,6 +2799,12 @@ function pintarFiltros() {
           .sort((a, b) => Number(a) - Number(b)).map((v) => `<option value="${v}" ${S.f.sub === v ? "selected" : ""}>${v.replace(".", ",")} m</option>`).join("")}</select></label>`}
     </div>
     <label>Año<select name="anio">${opciones(vals((x) => [x.o.anio]), S.f.anio, "Todos")}</select></label>
+    ${S.modo === "mant" ? `<fieldset class="filtro-fecha"><legend>Fecha</legend>
+      <label>Cuál<select name="fcampo"><option value="">Ninguna</option>${FECHAS_MANT.map(([k, t]) => `<option value="${k}" ${S.f.fcampo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <div class="dos">
+      <label>Cuándo<select name="fcond"><option value="antes" ${S.f.fcond !== "despues" ? "selected" : ""}>Antes de</option><option value="despues" ${S.f.fcond === "despues" ? "selected" : ""}>Posterior a</option></select></label>
+      <label>Día<input type="date" name="fvalor" value="${esc(S.f.fvalor || "")}"></label></div>
+      <p class="nota">Incluye el día elegido. Las que no tienen esa fecha no aparecen.</p></fieldset>` : ""}
     <button class="boton" type="button" id="limpiar-filtros" ${filtrosActivos() ? "" : "disabled"}>Quitar filtros</button>
     <p class="nota">Los filtros se aplican a todas las capas del mapa y a la lista.</p>
   </form>`;
@@ -2798,7 +2812,8 @@ function pintarFiltros() {
   const leer = () => {
     const cambioTipo = form.estructura.value !== S.f.estructura;
     S.f = { mias: !!form.mias?.checked, texto: form.texto.value, director: form.director.value,
-      licitacion: form.licitacion.value, estructura: form.estructura.value, sub: cambioTipo ? "" : (form.sub?.value || ""), anio: form.anio.value };
+      licitacion: form.licitacion.value, estructura: form.estructura.value, sub: cambioTipo ? "" : (form.sub?.value || ""), anio: form.anio.value,
+      fcampo: form.fcampo ? form.fcampo.value : S.f.fcampo, fcond: form.fcond ? form.fcond.value : S.f.fcond, fvalor: form.fvalor ? form.fvalor.value : S.f.fvalor };
     S.primeraVez = true;
     pintar(cambioTipo); // al cambiar el tipo se rehace el panel para mostrar Altura o Tipo de obra
     $("#limpiar-filtros").disabled = !filtrosActivos();
@@ -2806,7 +2821,7 @@ function pintarFiltros() {
   form.onchange = leer;
   form.texto.oninput = leer;
   $("#limpiar-filtros").onclick = () => {
-    S.f = { mias: false, texto: "", director: "", licitacion: "", estructura: "", sub: "", anio: "" };
+    S.f = { mias: false, texto: "", director: "", licitacion: "", estructura: "", sub: "", anio: "", fcampo: "", fcond: "antes", fvalor: "" };
     pintar();
   };
 }
