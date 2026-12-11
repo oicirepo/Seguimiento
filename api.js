@@ -262,6 +262,21 @@ async function crearNeon() {
       const { error } = await neon.rpc("catalogo_editar", { p_id: id, p: obj });
       if (error) throw new Error(/catalogo_editar|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE52" : error.message);
     },
+    // empresas editables y objetos instalados editables (sql/parte57)
+    async empresas() {
+      const { data, error } = await neon.rpc("empresas_lista");
+      if (error) throw new Error(/empresas_lista|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE57" : error.message);
+      return data || [];
+    },
+    async empresaGuardar(viejo, nuevo, propia) {
+      const { error } = await neon.rpc("empresa_guardar", { p_viejo: viejo || null, p_nuevo: nuevo, p_propia: propia ?? null });
+      if (error) throw new Error(/empresa_guardar|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE57" : error.message);
+    },
+    async empresaBorrar(nombre) { chequear(await neon.rpc("empresa_borrar", { p_nombre: nombre }), "Eliminar empresa"); },
+    async objetoEditar(id, obj) {
+      const { error } = await neon.rpc("objeto_editar", { p_id: id, p: obj });
+      if (error) throw new Error(/objeto_editar|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE57" : error.message);
+    },
     async registroCatalogo() {
       const { data, error } = await neon.rpc("registro_catalogo");
       if (error) return [];
@@ -454,7 +469,7 @@ function crearDemo() {
     { id: oid++, empresa: "Claro", tipo: "Radioenlace", nombre: "Radioenlace Ø120 Andrew VHLP4-11W/A", marca: "Andrew", modelo: "VHLP4-11W/A", diametro_cm: 120, peso: 52 },
     { id: oid++, empresa: "Antel", tipo: "Antena", nombre: "Antena sectorial 4G", dimensiones: "1500 x 400 x 150", peso: 20 },
   ].map((x) => ({ creado_por: "Relevamiento inicial", empresas: [x.empresa], ...x }));
-  const objDemo = [], regDemo = [];
+  const objDemo = [], regDemo = [], empDemo = { extra: [], borradas: [], propia: "Antel" };
   let hid = 1, cid = 1;
   const hitos = [], cuaderno = [];
   for (const [tipo, lista] of [["estructura", est], ["obra", obr]]) {
@@ -587,10 +602,29 @@ function crearDemo() {
     async catalogoEliminar(id) { await espera(); const x = catDemo.find((c) => c.id === id); if (x) { x.eliminado = new Date().toISOString(); x.eliminado_por = yo.nombre; } },
     async catalogoEditar(id, p) { await espera(); const x = catDemo.find((c) => c.id === id); Object.assign(x, p, { empresa: p.empresas[0], modificado_por: yo.nombre, modificado: new Date().toISOString() }); },
     async registroCatalogo() { await espera(); return []; },
+    async empresas() {
+      await espera();
+      const n = new Set(["Antel", "Tigo", "Claro", ...empDemo.extra, ...catDemo.filter((c) => !c.eliminado).flatMap((c) => c.empresas || [c.empresa]), ...objDemo.map((x) => x.empresa)]);
+      return [...n].filter((e) => !empDemo.borradas.includes(e)).map((nombre) => ({ nombre, propia: nombre === empDemo.propia,
+        catalogo: catDemo.filter((c) => !c.eliminado && (c.empresas || [c.empresa]).includes(nombre)).length,
+        instalados: objDemo.filter((x) => x.empresa === nombre && ["instalado", "retiro_propuesto"].includes(x.estado)).length }));
+    },
+    async empresaGuardar(viejo, nuevo, propia) {
+      await espera();
+      if (!viejo) empDemo.extra.push(nuevo);
+      else if (viejo !== nuevo) {
+        objDemo.forEach((x) => { if (x.empresa === viejo) x.empresa = nuevo; });
+        catDemo.forEach((c) => { c.empresas = [...new Set((c.empresas || [c.empresa]).map((e) => (e === viejo ? nuevo : e)))]; c.empresa = c.empresas[0]; });
+        empDemo.borradas.push(viejo); empDemo.extra.push(nuevo); if (empDemo.propia === viejo) empDemo.propia = nuevo;
+      }
+      if (propia) empDemo.propia = nuevo;
+    },
+    async empresaBorrar(n) { await espera(); empDemo.borradas.push(n); },
+    async objetoEditar(id, p) { await espera(); Object.assign(objDemo.find((x) => x.id === id), p); },
     async objetoAgregar(est, p) {
       await espera();
       const oficina = yo.rol === "EDITOR";
-      if (!oficina && String(p.empresa).toUpperCase() !== "ANTEL") throw new Error("Los objetos de cositio los carga la oficina; vos podés proponer objetos de Antel");
+      if (!oficina && String(p.empresa).toUpperCase() !== empDemo.propia.toUpperCase()) throw new Error(`Los objetos de cositio los carga la oficina; vos podés proponer objetos de ${empDemo.propia}`);
       const x = { ...p, id: oid++, estructura_id: est, estado: oficina ? "instalado" : "propuesto", cargado_por: yo.nombre, cargado: new Date().toISOString(),
         propuesto_por: oficina ? null : yo.nombre, propuesto: oficina ? null : new Date().toISOString() };
       objDemo.push(x); regDemo.push({ estructura_id: est, accion: oficina ? "instalar" : "proponer_instalar", detalle: `${p.cantidad || 1} × ${p.empresa} · ${p.nombre}`, quien: yo.nombre, cuando: new Date().toISOString() });

@@ -6777,15 +6777,25 @@ function enlazarElegirPerfil(p, o, C, pintar, volver) {
 }
 
 // ---- cargas reales: los objetos instalados en la estructura (cositio y Antel), con propuestas y registro
-const EMPRESAS_BASE = ["Antel", "Tigo", "Claro"];
+const EMPRESAS_BASE = ["Antel", "Tigo", "Claro"];   // si la base todavía no tiene la lista de empresas
+// la lista de empresas (editable en Ajustes > Catálogo); «propia» es la que se puede proponer desde afuera de la oficina
+let EMPRESAS = EMPRESAS_BASE.map((nombre) => ({ nombre, propia: nombre === "Antel" }));
+async function cargarEmpresas() {
+  try { const l = await S.api.empresas(); if (Array.isArray(l) && l.length) EMPRESAS = l; } catch (e) { /* base sin la parte 57: la lista fija */ }
+  return EMPRESAS;
+}
+const empresaPropia = () => EMPRESAS.find((e) => e.propia)?.nombre || "Antel";
+const nombresEmpresas = () => EMPRESAS.map((e) => e.nombre);
 const TIPOS_OBJETO = ["Antena", "Radio", "Radioenlace", "Cámara", "Otro"];   // RRU y AAU son radios
 const ACCIONES_OBJ = {
   instalar: "instaló", retirar: "retiró", proponer_instalar: "propuso instalar", proponer_retiro: "propuso retirar",
   aprobar_instalacion: "aprobó instalar", rechazar_instalacion: "rechazó instalar", aprobar_retiro: "aprobó retirar",
-  rechazar_retiro: "rechazó retirar", cancelar_propuesta: "canceló la propuesta de", catalogo_crear: "agregó al catálogo", catalogo_eliminar: "eliminó del catálogo", catalogo_editar: "cambió en el catálogo",
+  rechazar_retiro: "rechazó retirar", cancelar_propuesta: "canceló la propuesta de", editar: "cambió",
+  empresa_crear: "agregó la empresa", empresa_renombrar: "renombró la empresa", empresa_unir: "unió las empresas", empresa_borrar: "eliminó la empresa", empresa_propia: "marcó como empresa propia a", catalogo_crear: "agregó al catálogo", catalogo_eliminar: "eliminó del catálogo", catalogo_editar: "cambió en el catálogo",
 };
-const esAntel = (e) => String(e || "").trim().toUpperCase() === "ANTEL";
-const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); return isNaN(d) ? String(v) : `${fecha(d.toISOString().slice(0, 10))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const esAntel = (e) => String(e || "").trim().toUpperCase() === empresaPropia().toUpperCase();   // la empresa propia
+// fecha y hora locales (no la fecha UTC, que de noche ya es el día siguiente)
+const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); if (isNaN(d)) return String(v); const z = (n) => String(n).padStart(2, "0"); return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const objComoCarga = (x) => ({ antena: x.nombre, altura: x.altura, cantidad: x.cantidad, peso: x.peso, comentario: x.medidas });
 const empresasDe = (c) => (Array.isArray(c?.empresas) && c.empresas.length ? c.empresas : c?.empresa ? [c.empresa] : []);
 const usaEmpresa = (c, e) => !e || empresasDe(c).some((x) => x.toUpperCase() === String(e).toUpperCase());
@@ -6798,7 +6808,7 @@ async function abrirObjetos(o) {
   let datos, cat;
   const [{ perfil, por }] = await Promise.all([perfilDeEstructura(o),
     S.api.objetos(o.id).then((d) => (datos = d)).catch((e) => (datos = { error: e.message })),
-    S.api.catalogo().then((c) => (cat = c)).catch(() => (cat = []))]);
+    S.api.catalogo().then((c) => (cat = c)).catch(() => (cat = [])), cargarEmpresas()]);
   if (p.hidden) return;
   const cuerpo = p.querySelector(".med-cuerpo");
   if (datos.error) {
@@ -6809,13 +6819,14 @@ async function abrirObjetos(o) {
   const objs = datos.objetos || [];
   const instalados = objs.filter((x) => x.estado === "instalado" || x.estado === "retiro_propuesto");
   const pendientes = objs.filter((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto");
-  const C = { perfil, empresa: oficina ? "" : "Antel", tipo: "" };
-  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.flatMap(empresasDe), ...objs.map((x) => x.empresa)].filter(Boolean))];
+  const propia = empresaPropia();
+  const C = { perfil, empresa: oficina ? "" : propia, tipo: "", editando: null };
+  const empresas = [...new Set([...nombresEmpresas(), ...cat.flatMap(empresasDe), ...objs.map((x) => x.empresa)].filter((e) => e && !/^sin empresa$/i.test(e)))];
   const desc = (x) => `${numero(Number(x.cantidad) || 0, 0)} × ${esc(x.nombre)}${x.altura != null && x.altura !== "" ? ` a ${numero(Number(x.altura), Number.isInteger(Number(x.altura)) ? 0 : 1)} m` : ""}`;
   const filaInst = (x) => {
     const pt = x.peso != null && x.peso !== "" ? Number(x.peso) * (Number(x.cantidad) || 0) : null;
     const accion = x.estado === "retiro_propuesto" ? `<span class="ob-estado">retiro propuesto</span>`
-      : oficina ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Retirar</button>`
+      : oficina ? `<span class="ob-botones"><button type="button" class="boton boton-chico" data-editar-obj="${x.id}">Editar</button><button type="button" class="boton boton-chico" data-retirar="${x.id}">Retirar</button></span>`
       : esAntel(x.empresa) ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Proponer retiro</button>` : "";
     return `<tr${x.estado === "retiro_propuesto" ? ' class="ob-pend"' : ""}><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${x.medidas ? `<small>${esc(x.medidas)}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
       <td>${x.peso != null && x.peso !== "" ? pesoTxt(x.peso) : '<span class="falta">sin peso</span>'}</td><td>${pt == null ? "—" : kg(pt)}</td>
@@ -6834,8 +6845,8 @@ async function abrirObjetos(o) {
     if (C.tipo && !tipos.includes(C.tipo)) C.tipo = "";
     const catFil = catEmp.filter((c) => !C.tipo || (c.tipo || "Otro") === C.tipo);
     cuerpo.innerHTML = `
-      <p class="nota">${oficina ? "Los objetos de cositio los carga la oficina; los de Antel también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos."
-        : "Podés proponer instalar o retirar objetos de Antel. La oficina de mantenimiento los aprueba."}</p>
+      <p class="nota">${oficina ? `Los objetos de cositio los carga la oficina; los de ${esc(propia)} también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos.`
+        : `Podés proponer instalar o retirar objetos de ${esc(propia)}. La oficina de mantenimiento los aprueba.`}</p>
       ${pendientes.length ? `<h3>Pendientes de aprobar (${pendientes.length})</h3><ul class="ob-pendientes">${pendientes.map((x) => `<li>
         <span><b>${x.estado === "propuesto" ? "Instalar" : "Retirar"}</b> ${desc(x)} <span class="med-chip">${esc(x.empresa)}</span><br><small>Propuesto por ${esc(x.propuesto_por || "—")}${x.propuesto ? `, ${fechaHora(x.propuesto)}` : ""}${x.nota ? ` · ${esc(x.nota)}` : ""}</small></span>
         <span class="ob-botones">${oficina ? `<button type="button" class="boton boton-chico boton-primario" data-resolver="${x.id}:1">Aprobar</button><button type="button" class="boton boton-chico" data-resolver="${x.id}:0">Rechazar</button>`
@@ -6845,9 +6856,9 @@ async function abrirObjetos(o) {
         <div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-obj"><thead><tr><th>Altura (m)</th><th>Objeto</th><th>Cant.</th><th>Peso unit.</th><th>Peso total</th><th>Cargado por</th><th></th></tr></thead>
         <tbody>${[...l].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map(filaInst).join("")}</tbody></table></div>`).join("")
         : `<p class="nota">Todavía no hay objetos cargados en esta estructura.</p>`}
-      <h3>${oficina ? "Agregar objeto" : "Proponer instalar un objeto de Antel"}</h3>
+      <h3 id="ob-titulo">${C.editando ? `Editar: ${esc(C.editando.nombre)}` : oficina ? "Agregar objeto" : `Proponer instalar un objeto de ${esc(propia)}`}</h3>
       <form class="form ob-form" id="ob-form" novalidate>
-        <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : ["Antel"]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
+        <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : [propia]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
         <label>Tipo<select name="tipo"><option value="">${tipos.length ? "— todos —" : "—"}</option>${tipos.map((t) => `<option ${t === C.tipo ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
         <label>Objeto<select name="objeto"><option value="">${catFil.length ? `— ${catFil.length} en el catálogo —` : "— no hay en el catálogo —"}</option>${catFil.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.peso != null ? ` · ${pesoTxt(c.peso)}` : ""}</option>`).join("")}<option value="otro">Otro (escribir)</option></select></label>
         <label class="ob-nombre" hidden>Nombre del objeto<input name="nombre" autocomplete="off"></label>
@@ -6855,7 +6866,7 @@ async function abrirObjetos(o) {
         <label>Medidas (mm) o diámetro<input name="medidas" autocomplete="off"></label>
         <label>Nota (opcional)<input name="nota" autocomplete="off" placeholder="Ej. sector, orden de trabajo"></label>
         <p class="error" id="ob-error" hidden></p>
-        <button class="boton boton-primario" type="submit">${oficina ? "Instalar" : "Proponer instalación"}</button>
+        <div class="dos">${C.editando ? '<button class="boton" type="button" id="ob-cancelar">Cancelar</button>' : ""}<button class="boton boton-primario" type="submit">${C.editando ? "Guardar cambios" : oficina ? "Instalar" : "Proponer instalación"}</button></div>
       </form>
       <h3>Comparación con las previstas</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
       <div id="cg-cmp">${comparacionHtml(C.perfil?.datos?.cargas || [], cmpReal)}</div>
@@ -6881,7 +6892,7 @@ async function abrirObjetos(o) {
       ev.preventDefault();
       const err = $("#ob-error", p), mal = (t, el) => { err.textContent = t; err.hidden = false; el?.focus(); };
       err.hidden = true;
-      const c = elegido(), empresa = oficina ? f.empresa.value : "Antel";
+      const c = elegido(), empresa = oficina ? f.empresa.value : propia;
       const nombre = c ? c.nombre : f.nombre.value.trim();
       if (!empresa) return mal("Elegí la empresa.", f.empresa);
       if (!nombre) return mal(f.objeto.value === "otro" ? "Escribí el nombre del objeto." : "Elegí el objeto del catálogo, o «Otro».", f.objeto.value === "otro" ? f.nombre : f.objeto);
@@ -6890,12 +6901,29 @@ async function abrirObjetos(o) {
       if (!cant || cant < 0) return mal("La cantidad tiene que ser 1 o más.", f.cantidad);
       const b = f.querySelector("button[type=submit]"); b.disabled = true;
       try {
-        await S.api.objetoAgregar(o.id, { empresa, nombre, objeto_id: c?.id ?? null, altura: numCarga(f.altura.value), cantidad: cant,
-          peso: numCarga(f.peso.value), medidas: f.medidas.value.trim(), nota: f.nota.value.trim() });
-        aviso(oficina ? `${nombre}: instalado` : `${nombre}: propuesto; queda pendiente hasta que lo apruebe la oficina`);
+        const datosObj = { empresa, nombre, objeto_id: c?.id ?? (C.editando && f.objeto.value === "otro" ? null : C.editando?.objeto_id ?? null), altura: numCarga(f.altura.value), cantidad: cant,
+          peso: numCarga(f.peso.value), medidas: f.medidas.value.trim(), nota: f.nota.value.trim() };
+        if (C.editando) { await S.api.objetoEditar(C.editando.id, datosObj); aviso(`${nombre}: cambios guardados`); }
+        else {
+          await S.api.objetoAgregar(o.id, datosObj);
+          aviso(oficina ? `${nombre}: instalado` : `${nombre}: propuesto; queda pendiente hasta que lo apruebe la oficina`);
+        }
         abrirObjetos(o);
       } catch (e) { mal(sinRed(e) ? "Sin conexión: no se guardó." : e.message); b.disabled = false; }
     };
+    if (C.editando && !C.lleno) {
+      const x = C.editando, enCat = cat.find((c) => String(c.id) === String(x.objeto_id) && c.nombre === x.nombre);
+      C.lleno = true;
+      if (enCat) f.objeto.value = String(enCat.id); else { f.objeto.value = "otro"; $(".ob-nombre", p).hidden = false; f.nombre.value = x.nombre; }
+      f.altura.value = x.altura ?? ""; f.cantidad.value = x.cantidad ?? 1; f.peso.value = x.peso ?? ""; f.medidas.value = x.medidas || ""; f.nota.value = x.nota || "";
+    }
+    $("#ob-cancelar", p)?.addEventListener("click", () => { C.editando = null; C.empresa = ""; C.tipo = ""; pintar(); });
+    p.querySelectorAll("[data-editar-obj]").forEach((b) => (b.onclick = () => {
+      const x = objs.find((y) => String(y.id) === b.dataset.editarObj);
+      const enCat = cat.find((c) => String(c.id) === String(x.objeto_id));
+      C.editando = x; C.lleno = false; C.empresa = x.empresa; C.tipo = enCat ? enCat.tipo || "Otro" : "";
+      pintar(); $("#ob-form", p)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }));
     p.querySelectorAll("[data-retirar]").forEach((b) => (b.onclick = async () => {
       const x = objs.find((y) => String(y.id) === b.dataset.retirar);
       const pregunta = x.estado === "propuesto" ? `¿Cancelar tu propuesta de instalar ${x.nombre}?`
@@ -6920,9 +6948,9 @@ async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: ""
   p.innerHTML = `${barraMed("Catálogo de objetos", "Volver", puede ? `<button class="boton boton-primario boton-chico" type="button" id="cat-nuevo">+ Nuevo</button>` : "")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
   p.querySelector("[data-volver]").onclick = volver;
   let cat, reg = [];
-  try { [cat, reg] = await Promise.all([S.api.catalogo(), S.api.registroCatalogo().catch(() => [])]); }
+  try { [cat, reg] = await Promise.all([S.api.catalogo(), S.api.registroCatalogo().catch(() => []), cargarEmpresas()]); }
   catch (e) { p.querySelector(".med-cuerpo").innerHTML = `<p class="error">${e.message === "FALTA_PARTE51" ? "Para el catálogo falta preparar la base (db/esquema.sql)." : esc(e.message)}</p>`; return; }
-  const empresas = [...new Set([...EMPRESAS_BASE, ...cat.flatMap(empresasDe)])];
+  const empresas = [...new Set([...nombresEmpresas(), ...cat.flatMap(empresasDe)])];
   const F = filtro;
   const pintar = () => {
     const t = normal(F.texto);
@@ -6931,6 +6959,12 @@ async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: ""
     const grupos = new Map();
     for (const c of lista) { const k = c.tipo || "Otro"; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(c); }
     p.querySelector(".med-cuerpo").innerHTML = `<p class="nota">Equipos que se instalan en las estructuras, con su peso y las empresas que los usan. Al cargar las cargas reales se eligen de acá.${puede ? " Tocá un objeto para cambiarlo." : ""}</p>
+      <details class="ob-registro cat-empresas-caja" ${F.verEmpresas ? "open" : ""}><summary>Empresas (${EMPRESAS.length})</summary>
+        <ul class="cat-empresas-lista">${EMPRESAS.map((e) => `<li><span><b>${esc(e.nombre)}</b>${e.propia ? ' <span class="med-chip">propia</span>' : ""}
+          <small>${e.catalogo ?? 0} en el catálogo · ${e.instalados ?? 0} instalados</small></span>
+          ${puede ? `<span class="ob-botones"><button type="button" class="boton boton-chico" data-emp-renombrar="${esc(e.nombre)}">Renombrar</button>${e.propia ? "" : `<button type="button" class="boton boton-chico" data-emp-propia="${esc(e.nombre)}">Hacer propia</button>`}${(e.catalogo || e.instalados) ? "" : `<button type="button" class="boton boton-chico boton-peligro" data-emp-borrar="${esc(e.nombre)}">Eliminar</button>`}</span>` : ""}</li>`).join("")}</ul>
+        ${puede ? '<button type="button" class="boton boton-chico" id="cat-emp-nueva">+ Empresa</button>' : ""}
+        <p class="nota">La empresa propia (${esc(empresaPropia())}) es la que se puede proponer desde afuera de la oficina. Renombrar a un nombre que ya existe une las dos empresas (por ejemplo, Movistar → Tigo).</p></details>
       <div class="cat-filtros"><select id="cat-f-emp"><option value="">Todas las empresas</option>${empresas.map((e) => `<option ${e === F.empresa ? "selected" : ""}>${esc(e)}</option>`).join("")}</select>
         <select id="cat-f-tipo"><option value="">Todos los tipos</option>${TIPOS_OBJETO.map((x) => `<option ${x === F.tipo ? "selected" : ""}>${x}</option>`).join("")}</select>
         <input id="cat-f-txt" type="search" placeholder="Buscar nombre, marca o modelo" value="${esc(F.texto)}"></div>
@@ -6944,6 +6978,27 @@ async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: ""
     q("#cat-f-emp").onchange = (e) => { F.empresa = e.target.value; pintar(); };
     q("#cat-f-tipo").onchange = (e) => { F.tipo = e.target.value; pintar(); };
     q("#cat-f-txt").oninput = (e) => { F.texto = e.target.value; const pos = e.target.selectionStart; pintar(); const i = q("#cat-f-txt"); i.focus(); i.setSelectionRange(pos, pos); };
+    const empresaHecho = async (fn, msj) => { try { await fn(); aviso(msj); F.verEmpresas = true; abrirCatalogo(volver, F); } catch (e) { aviso(e.message === "FALTA_PARTE57" ? "Para editar las empresas falta actualizar la base (db/esquema.sql)." : e.message, true, 9000); } };
+    p.querySelectorAll("[data-emp-renombrar]").forEach((b) => (b.onclick = () => {
+      const viejo = b.dataset.empRenombrar, nuevo = prompt(`Nuevo nombre para ${viejo}:`, viejo)?.trim();
+      if (!nuevo || nuevo === viejo) return;
+      const existe = EMPRESAS.find((e) => e.nombre.toUpperCase() === nuevo.toUpperCase() && e.nombre !== viejo);
+      if (existe && !confirm(`Ya existe ${existe.nombre}. ¿Unir ${viejo} con ${existe.nombre}? Los objetos del catálogo y los instalados pasan a ${existe.nombre}.`)) return;
+      empresaHecho(() => S.api.empresaGuardar(viejo, nuevo), existe ? `${viejo} unida con ${existe.nombre}` : `${viejo} ahora se llama ${nuevo}`);
+    }));
+    p.querySelectorAll("[data-emp-propia]").forEach((b) => (b.onclick = () => {
+      const n = b.dataset.empPropia;
+      if (!confirm(`¿Hacer de ${n} la empresa propia? Desde afuera de la oficina se van a poder proponer objetos de ${n} (y ya no de ${empresaPropia()}).`)) return;
+      empresaHecho(() => S.api.empresaGuardar(n, n, true), `${n} es ahora la empresa propia`);
+    }));
+    p.querySelectorAll("[data-emp-borrar]").forEach((b) => (b.onclick = () => {
+      const n = b.dataset.empBorrar;
+      if (confirm(`¿Eliminar la empresa ${n}?`)) empresaHecho(() => S.api.empresaBorrar(n), `${n} eliminada`);
+    }));
+    $("#cat-emp-nueva", p)?.addEventListener("click", () => {
+      const n = prompt("Nombre de la empresa nueva:")?.trim();
+      if (n) empresaHecho(() => S.api.empresaGuardar(null, n), `${n} agregada`);
+    });
     p.querySelectorAll("[data-cat-obj]").forEach((b) => (b.onclick = () => editarObjetoCatalogo(cat.find((c) => String(c.id) === b.dataset.catObj), empresas, () => abrirCatalogo(volver, F))));
   };
   const nuevo = $("#cat-nuevo", p);
@@ -7736,6 +7791,16 @@ function tablaCargas(filas, dis, vacio = "Todavía no tiene cargas previstas.") 
     <datalist id="lista-antenas">${antenas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
     ${dis ? "" : `<button type="button" class="boton boton-chico" data-agregar="cargas">+ Agregar carga</button>`}`;
 }
+// ordena las filas de una tabla del perfil por altura: las cargas de arriba hacia abajo, los niveles desde la base;
+// las filas sin altura quedan al final. Devuelve si cambió el orden.
+function ordenarPorAltura(clave, filas) {
+  if (!Array.isArray(filas) || !["cargas", "niveles", "empalmes", "tramos"].includes(clave)) return false;
+  const h = (f) => { const n = numeroCampo(f.altura); return n == null || isNaN(n) ? null : n; };
+  const baja = clave === "cargas";
+  const antes = filas.slice();
+  filas.sort((a, b) => (h(a) == null) - (h(b) == null) || (baja ? h(b) - h(a) : h(a) - h(b)));
+  return filas.some((f, i) => f !== antes[i]);
+}
 function editarPerfil(pf, volver) {
   const p = pantallaMedicion(), d = pf.datos, puede = editorObra() || editorMant(), dis = puede ? "" : "disabled";
   if (!Array.isArray(d.cargas)) d.cargas = [];
@@ -7777,6 +7842,11 @@ function editarPerfil(pf, volver) {
   p.querySelector("[data-a-todos]")?.addEventListener("input", (e) => [...d.niveles, ...(d.empalmes || [])].forEach((n) => (n.A = e.target.value)));
   p.querySelectorAll("[data-fila]").forEach((i) => (i.oninput = () => { const [c, n, k] = i.dataset.fila.split(":"); d[c][Number(n)][k] = i.value; }));
   p.querySelectorAll('[data-fila$=":nombre"][list]').forEach((i) => i.addEventListener("change", () => sumarNombreNivel(i)));
+  // al terminar de escribir una altura, la tabla se reordena
+  p.querySelectorAll('[data-fila$=":altura"]').forEach((i) => i.addEventListener("change", () => {
+    const c = i.dataset.fila.split(":")[0];
+    if (ordenarPorAltura(c, d[c])) editarPerfil(pf, volver);
+  }));
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
     const c = b.dataset.agregar, ult = d[c].at(-1) || {};
     d[c].push(c === "cargas" ? { antena: "", altura: ult.altura ?? "", cantidad: "", comentario: "" } : c === "tramos" ? { nombre: String(d[c].length + 1), ancho: "", altura: "" } : c === "niveles" || c === "empalmes" ? { nombre: c === "empalmes" ? "Empalme" : ult.nombre || "", altura: "", A: d.niveles.find((n) => n.A !== "" && n.A != null)?.A ?? "" } : { nombre: String(d[c].length + 1), tipo: ult.tipo || "", nominal: ult.nominal ?? "" });
@@ -7794,6 +7864,7 @@ function editarPerfil(pf, volver) {
     const limpio = (v) => (v === "" || v == null ? "" : isNaN(numeroCampo(v)) ? v : numeroCampo(v));
     const datos = structuredClone(d);
     datos.altura_m = limpio(datos.altura_m);
+    for (const c of ["cargas", "niveles", "empalmes"]) ordenarPorAltura(c, datos[c]);
     for (const c of ["tramos", "niveles", "empalmes", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad", "peso"]) if (k in f) f[k] = limpio(f[k]); });
     // una carga sin antena ni medidas no se guarda (el nombre de la antena queda tal cual, como en el ART)
     datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
