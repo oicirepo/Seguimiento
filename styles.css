@@ -955,3 +955,9 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .herramienta.apagado { opacity: 1; color: var(--tinta-suave) !important; }
 .herramienta.apagado svg { color: var(--tinta-suave); }
 .herramienta:hover { color: var(--tinta) !important; }
+
+/* medidas de los objetos: ancho, profundidad, alto y diámetro */
+.form .cuatro, .ob-form .cuatro { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.form .cuatro label { min-width: 0; font-size: 13px; }
+.form .cuatro input { width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 480px) { .form .cuatro, .ob-form .cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

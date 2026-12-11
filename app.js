@@ -6805,7 +6805,30 @@ const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); if (isNaN(d
 const objComoCarga = (x) => ({ antena: x.nombre, altura: x.altura, cantidad: x.cantidad, peso: x.peso, comentario: x.medidas });
 const empresasDe = (c) => (Array.isArray(c?.empresas) && c.empresas.length ? c.empresas : c?.empresa ? [c.empresa] : []);
 const usaEmpresa = (c, e) => !e || empresasDe(c).some((x) => x.toUpperCase() === String(e).toUpperCase());
-const medidasCat = (c) => c ? (c.dimensiones || (c.diametro_cm ? `Ø ${numero(c.diametro_cm, 0)} cm` : "")) : "";
+// medidas de un objeto: ancho, profundidad y alto (mm) y diámetro (cm); si solo hay texto viejo «alto x ancho x prof.», se lee de ahí
+function dimsDe(x) {
+  const n = (v) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
+  let d = { ancho: n(x?.ancho_mm), prof: n(x?.prof_mm), alto: n(x?.alto_mm), diam: n(x?.diametro_cm) };
+  if (d.ancho == null && d.prof == null && d.alto == null) {
+    const m = String(x?.dimensiones || x?.medidas || "").match(/(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X]\s*(\d+(?:[.,]\d+)?)/);
+    if (m) { const v = m.slice(1, 4).map((t) => Number(t.replace(",", "."))); d = { ...d, alto: v[0], ancho: v[1], prof: v[2] }; }
+  }
+  return d;
+}
+const textoDims = (d) => [d.ancho != null || d.prof != null || d.alto != null ? `ancho ${d.ancho ?? "—"} · prof. ${d.prof ?? "—"} · alto ${d.alto ?? "—"} mm` : "",
+  d.diam != null ? `Ø ${numero(d.diam, 0)} cm` : ""].filter(Boolean).join(" · ");
+const medidasCat = (c) => (c ? textoDims(dimsDe(c)) : "");
+// los cuatro campos, con el valor de un objeto
+const camposDims = (d = {}, dis = "") => `<div class="cuatro">
+  <label>Ancho (mm)<input name="ancho_mm" inputmode="decimal" value="${d.ancho ?? ""}" ${dis}></label>
+  <label>Profundidad (mm)<input name="prof_mm" inputmode="decimal" value="${d.prof ?? ""}" ${dis}></label>
+  <label>Alto (mm)<input name="alto_mm" inputmode="decimal" value="${d.alto ?? ""}" ${dis}></label>
+  <label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal" value="${d.diam ?? ""}" ${dis}></label></div>`;
+const leerDims = (f) => { const v = (k) => numCarga(f[k].value); const d = { ancho_mm: v("ancho_mm"), prof_mm: v("prof_mm"), alto_mm: v("alto_mm"), diametro_cm: v("diametro_cm") };
+  // texto también, para una base sin los campos nuevos (alto x ancho x prof., como el pliego)
+  const txt = d.alto_mm != null || d.ancho_mm != null || d.prof_mm != null ? `${d.alto_mm ?? "—"} x ${d.ancho_mm ?? "—"} x ${d.prof_mm ?? "—"}` : d.diametro_cm != null ? `Ø ${d.diametro_cm} cm` : "";
+  return { ...d, texto: txt }; };
+const ponerDims = (f, d) => { f.ancho_mm.value = d.ancho ?? ""; f.prof_mm.value = d.prof ?? ""; f.alto_mm.value = d.alto ?? ""; f.diametro_cm.value = d.diam ?? ""; };
 async function abrirObjetos(o) {
   const p = pantallaMedicion();
   p.innerHTML = `${barraMed(`Cargas reales · ${esc(o.codigo)}`, "Volver", `<button class="boton boton-chico" type="button" id="ob-catalogo">Catálogo</button>`)}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
@@ -6834,7 +6857,7 @@ async function abrirObjetos(o) {
     const accion = x.estado === "retiro_propuesto" ? `<span class="ob-estado">retiro propuesto</span>`
       : oficina ? `<span class="ob-botones"><button type="button" class="boton boton-chico" data-editar-obj="${x.id}">Editar</button><button type="button" class="boton boton-chico" data-retirar="${x.id}">Retirar</button></span>`
       : esAntel(x.empresa) ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Proponer retiro</button>` : "";
-    return `<tr${x.estado === "retiro_propuesto" ? ' class="ob-pend"' : ""}><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${x.medidas ? `<small>${esc(x.medidas)}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
+    return `<tr${x.estado === "retiro_propuesto" ? ' class="ob-pend"' : ""}><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${textoDims(dimsDe(x)) ? `<small>${esc(textoDims(dimsDe(x)))}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
       <td>${x.peso != null && x.peso !== "" ? pesoTxt(x.peso) : '<span class="falta">sin peso</span>'}</td><td>${pt == null ? "—" : kg(pt)}</td>
       <td><small>${esc(x.cargado_por || "")}${x.cargado ? `<br>${fecha(String(x.cargado).slice(0, 10))}` : ""}</small></td><td>${accion}</td></tr>`;
   };
@@ -6869,10 +6892,11 @@ async function abrirObjetos(o) {
         <label>Objeto<select name="objeto"><option value="">${catFil.length ? `— ${catFil.length} en el catálogo —` : "— no hay en el catálogo —"}</option>${catFil.map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.peso != null ? ` · ${pesoTxt(c.peso)}` : ""}</option>`).join("")}<option value="otro">Otro (escribir)</option></select></label>
         <label class="ob-nombre" hidden>Nombre del objeto<input name="nombre" autocomplete="off"></label>
         <div class="tres"><label>Altura (m)<input name="altura" inputmode="decimal"></label><label>Cantidad<input name="cantidad" inputmode="numeric" value="1"></label><label>Peso unit. (kg)<input name="peso" inputmode="decimal"></label></div>
-        <label>Medidas (mm) o diámetro<input name="medidas" autocomplete="off"></label>
+        ${camposDims()}
         <label>Nota (opcional)<input name="nota" autocomplete="off" placeholder="Ej. sector, orden de trabajo"></label>
         <p class="error" id="ob-error" hidden></p>
-        <div class="dos">${C.editando ? '<button class="boton" type="button" id="ob-cancelar">Cancelar</button>' : ""}<button class="boton boton-primario" type="submit">${C.editando ? "Guardar cambios" : oficina ? "Instalar" : "Proponer instalación"}</button></div>
+        ${C.editando ? '<div class="dos"><button class="boton" type="button" id="ob-cancelar">Cancelar</button><button class="boton boton-primario" type="submit">Guardar cambios</button></div>'
+          : `<button class="boton boton-primario" type="submit">${oficina ? "Instalar" : "Proponer instalación"}</button>`}
       </form>
       <h3>Comparación con las previstas</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
       <div id="cg-cmp">${comparacionHtml(C.perfil?.datos?.cargas || [], cmpReal)}</div>
@@ -6891,7 +6915,7 @@ async function abrirObjetos(o) {
     f.objeto.onchange = () => {
       const c = elegido(), otro = f.objeto.value === "otro";
       $(".ob-nombre", p).hidden = !otro;
-      if (c) { f.peso.value = c.peso ?? ""; f.medidas.value = medidasCat(c); }
+      if (c) { f.peso.value = c.peso ?? ""; ponerDims(f, dimsDe(c)); }
       if (otro) f.nombre.focus();
     };
     f.onsubmit = async (ev) => {
@@ -6908,7 +6932,8 @@ async function abrirObjetos(o) {
       const b = f.querySelector("button[type=submit]"); b.disabled = true;
       try {
         const datosObj = { empresa, nombre, objeto_id: c?.id ?? (C.editando && f.objeto.value === "otro" ? null : C.editando?.objeto_id ?? null), altura: numCarga(f.altura.value), cantidad: cant,
-          peso: numCarga(f.peso.value), medidas: f.medidas.value.trim(), nota: f.nota.value.trim() };
+          peso: numCarga(f.peso.value), nota: f.nota.value.trim() };
+        const dm = leerDims(f); Object.assign(datosObj, { ancho_mm: dm.ancho_mm, prof_mm: dm.prof_mm, alto_mm: dm.alto_mm, diametro_cm: dm.diametro_cm, medidas: dm.texto });
         if (C.editando) { await S.api.objetoEditar(C.editando.id, datosObj); aviso(`${nombre}: cambios guardados`); }
         else {
           await S.api.objetoAgregar(o.id, datosObj);
@@ -6921,7 +6946,7 @@ async function abrirObjetos(o) {
       const x = C.editando, enCat = cat.find((c) => String(c.id) === String(x.objeto_id) && c.nombre === x.nombre);
       C.lleno = true;
       if (enCat) f.objeto.value = String(enCat.id); else { f.objeto.value = "otro"; $(".ob-nombre", p).hidden = false; f.nombre.value = x.nombre; }
-      f.altura.value = x.altura ?? ""; f.cantidad.value = x.cantidad ?? 1; f.peso.value = x.peso ?? ""; f.medidas.value = x.medidas || ""; f.nota.value = x.nota || "";
+      f.altura.value = x.altura ?? ""; f.cantidad.value = x.cantidad ?? 1; f.peso.value = x.peso ?? ""; ponerDims(f, dimsDe(x)); f.nota.value = x.nota || "";
     }
     $("#ob-cancelar", p)?.addEventListener("click", () => { C.editando = null; C.empresa = ""; C.tipo = ""; pintar(); });
     p.querySelectorAll("[data-editar-obj]").forEach((b) => (b.onclick = () => {
@@ -7021,7 +7046,9 @@ function editarObjetoCatalogo(c, empresas, volver) {
         <input name="otra" placeholder="Otra empresa" autocomplete="off"></fieldset>
       <div class="dos"><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option ${t === (c.tipo || "Otro") ? "selected" : ""}>${t}</option>`).join("")}</select></label>${campo("nombre", "Nombre", 'required placeholder="Ej. RRU 5512"')}</div>
       <div class="dos">${campo("marca", "Marca")}${campo("modelo", "Modelo")}</div>
-      <div class="tres">${campo("dimensiones", "Dimensiones (mm)", 'placeholder="480 x 356 x 140"')}${campo("diametro_cm", "Diámetro (cm)", 'inputmode="decimal"')}${campo("peso", "Peso (kg)", 'inputmode="decimal"')}</div>
+      ${camposDims(dimsDe(c))}
+      <p class="nota">Ancho y profundidad dan la planta; ancho y alto, el alzado. Los radioenlaces llevan el diámetro.</p>
+      ${campo("peso", "Peso (kg)", 'inputmode="decimal"')}
       ${campo("nota", "Nota")}
       <p class="error" id="cat-error" hidden></p>
       ${nuevo ? "" : `<p class="nota">Agregado por ${esc(c.creado_por || "—")}${c.modificado_por ? `; último cambio de ${esc(c.modificado_por)}` : ""}. Los cambios quedan en el registro; los objetos ya instalados no cambian.</p>
@@ -7034,7 +7061,8 @@ function editarObjetoCatalogo(c, empresas, volver) {
     const emps = [...f.querySelectorAll("[name=emp]:checked")].map((x) => x.value);
     if (f.otra.value.trim()) emps.push(f.otra.value.trim());
     const d = { empresas: [...new Set(emps)], tipo: f.tipo.value, nombre: f.nombre.value.trim(), marca: f.marca.value.trim(), modelo: f.modelo.value.trim(),
-      dimensiones: f.dimensiones.value.trim(), diametro_cm: numCarga(f.diametro_cm.value), peso: numCarga(f.peso.value), nota: f.nota.value.trim() };
+      peso: numCarga(f.peso.value), nota: f.nota.value.trim() };
+    const dm = leerDims(f); Object.assign(d, { ancho_mm: dm.ancho_mm, prof_mm: dm.prof_mm, alto_mm: dm.alto_mm, diametro_cm: dm.diametro_cm, dimensiones: dm.diametro_cm != null && dm.alto_mm == null ? "" : dm.texto });
     if (!d.empresas.length) { err.textContent = "Marcá al menos una empresa."; err.hidden = false; return; }
     d.empresa = d.empresas[0];   // para una base sin la parte de varias empresas
     if (!d.nombre) { err.textContent = "Falta el nombre."; err.hidden = false; f.nombre.focus(); return; }
