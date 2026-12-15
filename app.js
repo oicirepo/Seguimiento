@@ -242,7 +242,7 @@ function pasaFiltros(tipo, o) {
 }
 // fechas por las que se filtra en Mantenimiento
 const FECHAS_MANT = [["proxima_medicion", "Próxima inspección"], ["fecha_rd", "Recepción definitiva"], ["ultimo_mantenimiento", "Última inspección"], ["fecha_fin", "Fin de obra"]];
-const filtroFecha = () => S.modo === "mant" && !!S.f.fcampo && !!S.f.fvalor;
+const filtroFecha = () => S.modo === "mant" && !!S.f.fcampo && /^(19[9]\d|20\d\d|2100)-/.test(S.f.fvalor || "");   // con el año completo
 // altura de la estructura, sacada del tipo («MÁSTIL 100» → «100»)
 const alturaDe = (o) => (String(o.estructura || "").match(/\d+(?:[.,]\d+)?/) || [""])[0].replace(",", ".");
 const filtrosActivos = () => ["mias", "texto", "director", "licitacion", "estructura", "sub", "anio"].filter((k) => S.f[k]).length + (filtroFecha() ? 1 : 0);
@@ -1009,7 +1009,8 @@ function pintarFichaMant(o) {
   const volver = () => abrirFichaMant(o.id);
   // fecha de RD
   const rd = $("#fecha-rd", ficha);
-  if (rd) rd.onchange = async () => {
+  // se guarda con la fecha completa, al salir del campo o con Enter
+  if (rd) alCambiarFecha(rd, async () => {
     if (!navigator.onLine) return aviso("Para cambiar la fecha hace falta conexión.", true);
     rd.disabled = true;
     try {
@@ -1017,7 +1018,7 @@ function pintarFichaMant(o) {
       aviso(rd.value ? `Recepción definitiva: ${fecha(rd.value)}` : "Fecha de recepción definitiva borrada");
       await refrescarMant();
     } catch (e) { aviso(e.message, true, 8000); rd.disabled = false; }
-  };
+  });
   // confirmar la próxima inspección: se tilda, se elige la fecha (hoy, salvo que se cambie) y se confirma
   const px = $("#mant-proximo", ficha);
   const chk = px?.querySelector("input[type=checkbox]");
@@ -3272,17 +3273,26 @@ function editarNota(el, n, tipo, o, volver = () => abrirFicha(tipo, o.id)) {
 // (0002, 0020, 0202, 2027) y cada cifra dispara «change»: se guarda recién con un año completo, un rato
 // después de dejar de escribir o al salir de la casilla; así no se repinta la ficha en medio del año.
 function alCambiarFecha(inp, guardar, permiteVacio = true) {
+  // Un campo de fecha avisa «change» con cada parte que se escribe (día, mes, cada dígito del año).
+  // Por eso, mientras se escribe, se guarda solo con Enter o al salir del campo; si se elige en el
+  // calendario sin que el campo tenga el foco (celular), se guarda enseguida. Solo fechas completas
+  // (año 1990–2100); vaciarlo borra la fecha al salir; una fecha a medio escribir vuelve a la anterior.
   let reloj = null, ultimo = inp.value;
-  const valida = (v) => (v ? +v.slice(0, 4) >= 1990 && +v.slice(0, 4) <= 2100 : permiteVacio);
-  const ya = () => {
+  const completa = (v) => !!v && +v.slice(0, 4) >= 1990 && +v.slice(0, 4) <= 2100;
+  const ya = (final) => {
     clearTimeout(reloj); reloj = null;
-    if (inp.value === ultimo || !valida(inp.value)) return;
-    ultimo = inp.value;
+    const v = inp.value;
+    if (v === ultimo) return;
+    if (inp.validity?.badInput) { if (final) inp.value = ultimo; return; }   // a medio escribir
+    if (!(completa(v) || (final && !v && permiteVacio))) { if (final && v) inp.value = ultimo; return; }
+    ultimo = v;
     guardar();
   };
-  inp.addEventListener("change", () => { clearTimeout(reloj); if (valida(inp.value)) reloj = setTimeout(ya, document.activeElement === inp ? 1500 : 0); });
-  inp.addEventListener("blur", () => { if (reloj || inp.value !== ultimo) ya(); });
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") ya(); });
+  let enfocado = false;   // con los eventos focus y blur, que no saltan al pasar de una parte a otra
+  inp.addEventListener("focus", () => (enfocado = true));
+  inp.addEventListener("change", () => { clearTimeout(reloj); reloj = !enfocado && completa(inp.value) ? setTimeout(() => ya(false), 300) : null; });
+  inp.addEventListener("blur", () => { enfocado = false; ya(true); });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") ya(true); });
 }
 
 // Estructuras: fin corregido, entre «Infraestructura finalizada» y «Recepción provisoria» (no marca nada en el mapa)
