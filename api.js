@@ -291,6 +291,11 @@ async function crearNeon() {
     async mantFechaRD(estructuraId, fecha) {
       chequear(await neon.rpc("mant_fecha_rd", { p_estructura: estructuraId, p_fecha: fecha || null }), "Fecha de recepción definitiva");
     },
+    // estructura ya construida ingresada desde Mantenimiento: hitos hechos sin fecha (sql/parte63)
+    async estructuraExistente(estructuraId, fin, rd) {
+      const { error } = await neon.rpc("estructura_existente", { p_estructura: estructuraId, p_fin: fin || null, p_rd: rd || null });
+      if (error) throw new Error(/estructura_existente|schema cache|could not find/i.test(error.message) ? "FALTA_PARTE63" : "Estructura existente: " + error.message);
+    },
     async adminSector(user_id, sector, jefe) {
       const { error } = await neon.rpc("admin_sector", { p_user_id: user_id, p_sector: sector, p_jefe: !!jefe });
       if (error) throw new Error(/admin_sector|schema cache|could not find/i.test(error.message)
@@ -583,6 +588,7 @@ function crearDemo() {
       });
     },
     async mantFechaRD(id, f) { await espera(); if (f) rdDemo[id] = f; else delete rdDemo[id]; },
+    async estructuraExistente(id, fin, rd) { await espera(); const o = est.find((x) => x.id === id); if (o) Object.assign(o, { estado: "FIN", etapa: 6, recepcion: "RD", fecha_fin: fin || null }); if (rd) rdDemo[id] = rd; },
     async mantenimientos(id) { await espera(); return structuredClone(mantsDemo.filter((x) => x.estructura_id === id)).sort((a, b) => b.fecha.localeCompare(a.fecha)); },
     async mantRealizado(id, f, prev) {
       await espera();

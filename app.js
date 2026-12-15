@@ -855,7 +855,7 @@ function ponerModo() {
   const mant = S.modo === "mant";
   document.querySelectorAll("[data-modo-app]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modoApp === S.modo)));
   $("#vista-app").classList.toggle("modo-mant", mant);
-  $("#boton-nuevo").hidden = mant || !editor();
+  $("#boton-nuevo").hidden = !editor();   // en Mantenimiento: ingresar estructuras existentes
   $("#boton-poligono").hidden = mant || !editor();
   $("#abrir-tabla").hidden = false;
   document.title = mant ? "Mantenimiento OICI" : "Proyectos OICI";
@@ -4630,6 +4630,7 @@ function abrirNuevo() {
   $("#ficha").hidden = true; $("#admin").hidden = true;
   const capasOn = { estructura: CAPAS.some((c) => c.tipo === "estructura" && S.capaOn[c.id]), obra: S.capaOn.obras, relevamiento: S.capaOn.relev, amojonamiento: S.capaOn.amoj };
   if (!capasOn[NV.capa]) NV.capa = capasOn.estructura ? "estructura" : capasOn.obra ? "obra" : "estructura";
+  if (S.modo === "mant") NV.capa = "estructura";   // en Mantenimiento solo se ingresan estructuras existentes
   pintarNuevo();
   $("#nuevo").hidden = false;
   S.mapa.off("click", clickMapaNuevo).on("click", clickMapaNuevo);
@@ -4661,6 +4662,19 @@ function pintarNuevo() {
         <label>Nombre<input name="NOMBRE" autocomplete="off" placeholder="Nombre del sitio"></label>
       </div>
       <label>Estructura<select name="ESTRUCTURA">${opts([...new Set([...LISTA_ESTRUCTURA, ...vals("estructura", "estructura")])], "")}</select></label>
+      ${S.modo === "mant" ? `
+      <div class="dos">
+        <label>Licitación<input name="LICITACIÓN" list="dl-lic" autocomplete="off"></label>
+        <label>Año<input name="AÑO" type="number" min="1950" max="2100" placeholder="Opcional"></label>
+      </div>
+      <div class="dos">
+        <label>Fin de obra<input name="_fin" type="date"></label>
+        <label>Recepción definitiva<input name="_rd" type="date"></label>
+      </div>
+      <p class="nota" style="margin:0">Estructura ya construida: queda con todos los hitos hechos y <b>sin fecha</b>. Solo se guardan las fechas que escribas acá (las demás se pueden cargar después en su ficha).</p>
+      <label>Planos (enlace a la carpeta)<input name="PLANOS" type="url" placeholder="https://…"></label>
+      <label>Observaciones<textarea name="OBSERVACIONES" rows="2"></textarea></label>
+      ${dl("dl-lic", vals("estructura", "licitacion"))}` : `
       <div class="dos">
         <label>Situación<select name="ESTADO"><option value="PROY" selected>Proyecto</option><option value="CONS">En obra</option></select></label>
         <label>Director de obra<select name="D.O."><option value=""></option>${opts(dos, miDO)}</select></label>
@@ -4672,7 +4686,7 @@ function pintarNuevo() {
       <label>Fecha de inicio<input name="FECHA INICIO" type="date"></label>
       <label>Planos (enlace a la carpeta)<input name="PLANOS" type="url" placeholder="https://…"></label>
       <label>Observaciones<textarea name="OBSERVACIONES" rows="2"></textarea></label>
-      ${dl("dl-lic", vals("estructura", "licitacion"))}` : `
+      ${dl("dl-lic", vals("estructura", "licitacion"))}`}` : `
       <div class="dos">
         <label>Código *<input name="CÓDIGO" required autocomplete="off"></label>
         <label>Nombre<input name="NOMBRE" autocomplete="off" placeholder="Nombre de la obra"></label>
@@ -4699,10 +4713,10 @@ function pintarNuevo() {
     <div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Punto nuevo</h2>
       <p class="nota" style="margin:0">Buscá las coordenadas o tocá el mapa. Después podés arrastrar la marca para corregir la ubicación.</p>
       <div class="botones-nuevo">
-        <button class="boton boton-chico boton-pegar" type="button" id="abrir-pegar" title="Pegar puntos copiados en QGIS o coordenadas de Excel">Pegar desde QGIS o Excel</button>
+        <button class="boton boton-chico boton-pegar" type="button" id="abrir-pegar" title="Pegar puntos copiados en QGIS o coordenadas de Excel" ${S.modo === "mant" ? "hidden" : ""}>Pegar desde QGIS o Excel</button>
       </div></div>
     <form class="form" id="form-nuevo" novalidate>
-      <div class="ficha-bloque">
+      ${S.modo === "mant" ? `<div class="ficha-bloque"><h2>Estructura existente</h2><p class="nota" style="margin:0">Para una estructura que ya está construida y entra a Mantenimiento.</p></div>` : `<div class="ficha-bloque">
         <h2>Capa</h2>
         <div class="segmentado cuatro" role="radiogroup">
           <label><input type="radio" name="capa" value="estructura" ${est ? "checked" : ""}> Estructuras OICI Obra</label>
@@ -4710,7 +4724,7 @@ function pintarNuevo() {
           <label><input type="radio" name="capa" value="relevamiento" ${relev ? "checked" : ""}> Relevamiento</label>
           <label><input type="radio" name="capa" value="amojonamiento" ${amoj ? "checked" : ""}> Amojonamiento</label>
         </div>
-      </div>
+      </div>`}
       <div class="ficha-bloque">
         <h2>Ubicación (WGS 84)</h2>
         <button class="boton boton-gps" type="button" id="usar-gps">${ICONO_GPS}<span>Usar mi ubicación (GPS)</span></button>
@@ -4822,14 +4836,29 @@ async function guardarNuevo(ev) {
   if (repetido && !confirm(`Ya hay ${que} con el código ${repetido.codigo}. ¿Lo agrego igual?`)) return;
   const datos = {};
   f.querySelectorAll(".form [name]").forEach((el) => {
-    if (["capa", "coord", "lat", "lon"].includes(el.name)) return;
+    if (["capa", "coord", "lat", "lon", "_fin", "_rd"].includes(el.name)) return;
     const v = el.value.trim();
     if (v !== "") datos[el.name] = el.name === "Z" ? v.replace(",", ".") : v;
   });
+  // en Mantenimiento se ingresa una estructura ya construida: hitos hechos sin fecha (salvo las que se escriban)
+  const existente = S.modo === "mant" && NV.capa === "estructura";
+  const finEx = f._fin?.value || "", rdEx = f._rd?.value || "";
+  if (existente && !navigator.onLine) return mal("Para ingresar una estructura existente hace falta conexión.");
+  if (existente) datos.ESTADO = "FIN";
   b.disabled = true; b.textContent = "Agregando…";
   try {
-    await S.api.crearPunto(NV.capa, NV.lat, NV.lon, datos);
+    const id = await S.api.crearPunto(NV.capa, NV.lat, NV.lon, datos);
     const tipo = NV.capa;
+    if (existente && id > 0) {
+      try { await S.api.estructuraExistente(Number(id), finEx, rdEx); }
+      catch (e) { aviso(e.message === "FALTA_PARTE63" ? "Se agregó, pero para dejar los hitos hechos sin fecha falta actualizar la base (sql/parte63)." : e.message, true, 10000); }
+      aviso(`${codigo} agregada como estructura existente`);
+      cerrarNuevo();
+      await cargar();
+      if (typeof refrescarMant === "function") await refrescarMant();
+      abrirFichaMant(Number(id));
+      return;
+    }
     aviso(`${codigo || "Punto"} agregado`);
     cerrarNuevo();
     NV.z = "";
