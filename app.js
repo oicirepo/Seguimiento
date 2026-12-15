@@ -6526,13 +6526,23 @@ function nivelesDe(p, version = "basica") {
 }
 const tieneCompleta = (p) => esViejoCompleto(p) || empalmesDe(p).length > 0;
 const licitacionesDe = (p) => String(p?.datos?.licitaciones || "").split(/[,;\s]+/).map(normal).filter(Boolean);
-// el modelo de cada estructura sale de su licitación (y su altura); si ningún perfil tiene esa licitación, por la altura
+// el perfil de cada estructura sale de su licitación y su altura (el tipo y la altura del perfil tienen que coincidir).
+// Si ningún perfil tiene la licitación de la estructura, queda sin perfil hasta que se cree.
 function perfilSugerido(o, perfiles, version = "basica") {
   const t = tipoEstructura(o), h = alturaMetros(o), lic = normal(o.licitacion);
+  if (!lic) return null;
   const cand = perfiles.filter((p) => p.tipo === t && (t === "monopolo" || nivelesDe(p, version)?.length));
-  const deLic = (p) => lic && licitacionesDe(p).includes(lic), deAlt = (p) => h != null && Number(p.datos.altura_m) === h;
-  const conLic = cand.filter(deLic);
-  return conLic.find(deAlt) || (conLic.length ? null : cand.find(deAlt)) || conLic[0] || (version === "basica" ? cand[0] : null) || null;
+  const conLic = cand.filter((p) => licitacionesDe(p).includes(lic));
+  const deAlt = (p) => h != null && Number(p.datos.altura_m) === h;
+  return conLic.find(deAlt) || (h == null && conLic.length === 1 ? conLic[0] : null);
+}
+// por qué una estructura no tiene perfil (para avisar)
+function sinPerfilTexto(o) {
+  if (!o.licitacion) return "Esta estructura no tiene licitación, así que no tiene perfil asociado.";
+  const h = alturaMetros(o);
+  const deLic = (MD.perfiles || []).filter((p) => p.tipo === tipoEstructura(o) && licitacionesDe(p).includes(normal(o.licitacion)));
+  return deLic.length ? `La licitación ${o.licitacion} tiene perfiles, pero ninguno de ${h != null ? numero(h) + " m" : "esta altura"}. Queda sin perfil hasta que lo crees en Perfiles.`
+    : `Ningún perfil tiene la licitación ${o.licitacion}. Queda sin perfil hasta que lo crees en Perfiles.`;
 }
 
 // ---- datos de una medición nueva, desde el perfil (o desde la medición anterior de la misma estructura)
@@ -6775,9 +6785,7 @@ async function perfilDeEstructura(o) {
   const ult = [...ms].sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))).find((m) => perfiles.some((p) => p.id === m.datos?.perfil_id));
   if (ult) return { perfil: perfiles.find((p) => p.id === ult.datos.perfil_id), por: "el de su última medición" };
   const sug = perfilSugerido(o, perfiles, "basica");
-  const lic = normal(o.licitacion), conLic = sug && lic && licitacionesDe(sug).includes(lic);
-  return { perfil: sug, por: !sug ? "" : conLic ? "el de su licitación y altura"
-    : `el de su altura${o.licitacion ? ` (ningún perfil tiene la licitación ${o.licitacion})` : ""}` };
+  return { perfil: sug, por: sug ? `el de su licitación (${o.licitacion})` : sinPerfilTexto(o) };
 }
 // totales por altura: cantidad de antenas y peso (si alguna fila no tiene peso, queda marcado)
 function totalesCargas(filas) {
@@ -6840,7 +6848,7 @@ async function abrirCargas(o, cual) {
 function elegirPerfilHtml(o, actual, propio, por) {
   const perfiles = (MD.perfiles || []).filter((x) => x.tipo === tipoEstructura(o));
   return `<label class="cargas-perfil">Perfil${perfiles.length ? `<select id="cg-perfil">${perfiles.map((x) => `<option value="${esc(x.id)}" ${x.id === actual?.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}${actual ? "" : '<option value="" selected>— sin perfil —</option>'}</select>` : " <b>no hay perfiles de este tipo</b>"}</label>
-    <p class="nota">${actual && por && actual === propio ? `Es ${por}.` : actual ? "Elegido a mano (solo para ver; no se guarda)." : "Esta estructura no tiene perfil: elegí uno para ver sus cargas."}${editorObra() || editorMant() ? ' <button type="button" class="enlace" id="cg-perfiles">Editar perfiles</button>' : ""}</p>`;
+    <p class="nota">${actual && por && actual === propio ? `Es ${por}.` : actual ? "Elegido a mano (solo para ver; no se guarda)." : `${esc(por || "Esta estructura no tiene perfil.")} Mientras tanto podés elegir uno para ver sus cargas.`}${editorObra() || editorMant() ? ' <button type="button" class="enlace" id="cg-perfiles">Editar perfiles</button>' : ""}</p>`;
 }
 function enlazarElegirPerfil(p, o, C, pintar, volver) {
   $("#cg-perfil", p)?.addEventListener("change", (e) => { C.perfil = MD.perfiles.find((x) => x.id === e.target.value) || null; pintar(); });
@@ -7227,6 +7235,7 @@ async function abrirMediciones(o, tipo) {
     const anterior = MD.lista.find((m) => (!m.borrador || m.creado) && (tipo !== "verticalidad_mastil" || (m.datos.version || "basica") === version));
     const perfil = perfiles.find((x) => x.id === anterior?.datos?.perfil_id) || perfilSugerido(o, perfiles, version);
     if (version === "completa" && !(anterior || tieneCompleta(perfil))) return aviso(perfil ? `El perfil «${perfil.nombre}» todavía no tiene los niveles con empalmes. Cargalos en Perfiles.` : "No hay un perfil con los niveles con empalmes para el modelo de esta estructura. Cargalos en Perfiles.", true, 9000);
+    if (!perfil && !anterior) aviso(sinPerfilTexto(o), false, 9000);
     editarMedicion(nuevaMedicion(o, tipo, perfil, anterior, version));
   };
   $("#med-nueva")?.addEventListener("click", () => nueva("basica"));
