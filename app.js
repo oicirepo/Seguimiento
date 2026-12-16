@@ -7078,6 +7078,7 @@ async function abrirObjetos(o) {
           : `<p class="ob-esq-ayuda">Tocá un objeto de la lista o del dibujo para marcarlo.</p>`}
         <p class="ob-esq-ayuda">${C.perfil ? `Estructura según el perfil «${esc(C.perfil.nombre)}».` : `Sin perfil: ${tipoEstructura(o) === "mastil" ? "riendas, antirrotores y cara como el Prosecco de 100 m" : "fuste de 1,1 a 0,5 m"}, llevado a ${numero(alturaMetros(o) || 0, 0)} m.`}</p>
       </aside>
+      <div class="ob-mini-ancla"><button type="button" class="ob-mini" id="ob-mini" aria-label="Volver al esquema" tabindex="-1"></button></div>
       <div class="ob-principal">
       <p class="nota">${oficina ? `Los objetos de cositio los carga la oficina; los de ${esc(propia)} también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos.`
         : `Podés proponer instalar o retirar objetos de ${esc(propia)}. La oficina de mantenimiento los aprueba.`}</p>
@@ -7218,9 +7219,7 @@ async function abrirObjetos(o) {
     // si cambia el tamaño del recuadro (se achica al bajar en el celular), se mantiene el centro
     new ResizeObserver(() => {
       if (!svg.isConnected) return;
-      if (esq.classList.contains("chico")) { if (!C.vbAntes) C.vbAntes = vbAhoraR(); ponerVb(vbObj); }
-      else if (C.vbAntes) { const v = C.vbAntes; C.vbAntes = null; ponerVb(v); }
-      else ponerVb(vbAhoraR());
+      ponerVb(vbAhoraR());
     }).observe(svg);
     $("#esq-todo", p).onclick = (ev) => { C.vista = C.vista === "todo" ? "obj" : "todo"; ev.currentTarget.textContent = C.vista === "todo" ? "Objetos" : "Todo"; animar(C.vista === "todo" ? todo : vbObj); };
     const escala = (f) => { const vb = (svg.getAttribute("viewBox") || "").split(" ").map(Number), cx = vb[0] + vb[2] / 2, cy = vb[1] + vb[3] / 2;
@@ -7230,11 +7229,18 @@ async function abrirObjetos(o) {
     const elegir = (id, desdeDibujo) => {
       C.sel = String(C.sel) === String(id) ? null : String(id);
       C.irA = C.sel; C.aFila = desdeDibujo && C.sel;
-      if (C.sel) { abiertoHasta = cuerpo.scrollTop; C.esqGrande = true; }
       pintar();
     };
-    if (C.esqGrande) { esq.classList.remove("chico"); C.esqGrande = false; }
-    else if (!matchMedia("(min-width: 980px)").matches && cuerpo.scrollTop > abiertoHasta + 60) esq.classList.add("chico");
+    // celular: cuando el esquema queda arriba, fuera de la vista, se ve uno chico fijo (encima de la lista, sin correrla)
+    const mini = $("#ob-mini", p);
+    if (mini) {
+      const cl = svg.cloneNode(true); cl.removeAttribute("id"); cl.setAttribute("viewBox", vbObj.join(" ")); cl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const info = $(".ob-esq-info", p);
+      mini.replaceChildren(cl); mini.insertAdjacentHTML("beforeend", `<span class="ob-mini-info">${info ? info.innerHTML.split("<br>").slice(0, 2).join(" · ") : "<small>Tocá un objeto de la lista para marcarlo acá. Tocá el dibujo para volver al esquema.</small>"}</span>`);
+      const k = () => { const r = cl.getBoundingClientRect(); if (r.width) cl.style.setProperty("--k", Math.max(vbObj[2] / r.width, vbObj[3] / r.height).toFixed(4)); };
+      mini.onclick = () => cuerpo.scrollTo({ top: 0, behavior: "smooth" });
+      C.miniK = k; revisarMini();
+    }
     if (C.irA) { const id = C.irA; C.irA = null; requestAnimationFrame(() => aObjeto(id)); }
     if (C.aFila) { const id = C.aFila; C.aFila = null; p.querySelector(`tr[data-fila-obj="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
     function vbAhoraR() { return (svg.getAttribute("viewBox") || "").split(" ").map(Number); }
@@ -7279,17 +7285,17 @@ async function abrirObjetos(o) {
       const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
       ponerVb([c.x - w * fx, c.y - h * fy, w, h], true);
     }, { passive: false });
-    svg.addEventListener("click", (ev) => { if (movio) { movio = false; return; } if (esq.classList.contains("chico")) return; const g = ev.target.closest("[data-esq-obj]"); if (g) elegir(g.dataset.esqObj, true); else if (C.sel) elegir(C.sel); });
+    svg.addEventListener("click", (ev) => { if (movio) { movio = false; return; } const g = ev.target.closest("[data-esq-obj]"); if (g) elegir(g.dataset.esqObj, true); else if (C.sel) elegir(C.sel); });
     p.querySelectorAll("tr[data-fila-obj]").forEach((tr) => tr.addEventListener("click", (ev) => { if (!ev.target.closest("button")) elegir(tr.dataset.filaObj, false); }));
-    esq.addEventListener("click", () => { if (esq.classList.contains("chico")) { esq.classList.remove("chico"); abiertoHasta = cuerpo.scrollTop; } });
   };
-  let abiertoHasta = 0;
-  cuerpo.addEventListener("scroll", () => {
-    const esq = $("#ob-esq", p);
-    if (!esq || matchMedia("(min-width: 980px)").matches) return;
-    if (cuerpo.scrollTop > abiertoHasta + 60) esq.classList.add("chico");
-    else if (cuerpo.scrollTop < 20) { esq.classList.remove("chico"); abiertoHasta = 0; }
-  }, { passive: true });
+  // el chico aparece cuando el esquema grande ya pasó (solo en el celular); mostrarlo no cambia el alto de nada
+  const revisarMini = () => {
+    const esq = $("#ob-esq", p), mini = $("#ob-mini", p);
+    if (!esq || !mini) return;
+    const ver = !matchMedia("(min-width: 980px)").matches && cuerpo.scrollTop > esq.offsetHeight - 60;
+    if (ver !== mini.classList.contains("ver")) { mini.classList.toggle("ver", ver); mini.tabIndex = ver ? 0 : -1; if (ver) C.miniK?.(); }
+  };
+  cuerpo.addEventListener("scroll", revisarMini, { passive: true });
   pintar();
 }
 // catálogo de objetos (Ajustes): cualquier editor agrega, cambia o elimina; queda registrado quién
