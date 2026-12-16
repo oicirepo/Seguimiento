@@ -6906,9 +6906,11 @@ const leerDims = (f) => { const oculto = (k) => f[k].closest("[hidden]"); const 
   return { ...d, texto: txt }; };
 const ponerDims = (f, d) => { f.ancho_mm.value = d.ancho ?? ""; f.prof_mm.value = d.prof ?? ""; f.alto_mm.value = d.alto ?? ""; f.diametro_cm.value = d.diam ?? ""; };
 // ---- esquema de elevación de la estructura con sus objetos (Cargas reales)
-// Dibujo a escala de alturas (6 px por metro), como el alzado de los planos: cotas a la izquierda, la estructura
-// al centro (reticulado con riendas o monopolo), los objetos a su altura y las etiquetas a la derecha.
-const ESQ_K = 6, ESQ_CX = 118, ESQ_ARR = 26;
+// Todo a escala real (10 unidades por metro, igual en alto y en ancho), como el alzado de los planos:
+// cotas a la izquierda, la estructura al centro y, a la derecha, la empresa que usa cada sector.
+// Mástil: cara, base piramidal, riendas y antirrotores del perfil (o los del Prosecco si no tiene), soporte de
+// antenas de doble aro en la punta y pararrayos. Monopolo: el fuste con los diámetros de sus tramos.
+const ESQ_K = 10, ESQ_CX = 140, ESQ_ARR = 40, ESQ_W = 320;
 const tipoDeObjeto = (x, cat) => {
   const c = cat.find((y) => String(y.id) === String(x.objeto_id));
   if (c?.tipo) return c.tipo;
@@ -6918,69 +6920,106 @@ const tipoDeObjeto = (x, cat) => {
   return "Antena";
 };
 function esquemaElevacion(o, perfil, objs, cat, selId) {
-  const mastil = tipoEstructura(o) === "mastil";
+  const K = ESQ_K, CX = ESQ_CX, mastil = tipoEstructura(o) === "mastil";
   const alts = objs.map((x) => Number(x.altura)).filter((h) => !isNaN(h));
   const H = Math.max(alturaMetros(o) || 0, ...alts, 10);
-  const y = (h) => ESQ_ARR + (H - h) * ESQ_K, suelo = y(0);
-  const hw = (h) => (mastil ? 7 : 3.5 + 4.5 * (1 - h / H));   // media anchura del fuste a esa altura
-  const f1 = (v) => Number(v).toFixed(2);
+  const y = (h) => ESQ_ARR + (H - h) * K, suelo = y(0), m = (v) => v * K;
+  const f2 = (v) => Number(v).toFixed(2);
   let s = "";
-  // estructura
+  // media anchura del fuste a cada altura (m)
+  let media;
   if (mastil) {
-    s += `<line class="esq-fuste" x1="${ESQ_CX - 7}" y1="${y(H)}" x2="${ESQ_CX - 7}" y2="${suelo}"/><line class="esq-fuste" x1="${ESQ_CX + 7}" y1="${y(H)}" x2="${ESQ_CX + 7}" y2="${suelo}"/>`;
-    let p = "", lado = -1;
-    for (let h = 0; h <= H; h += 2.5) { p += `${p ? "L" : "M"}${ESQ_CX + lado * 7} ${y(h)}`; lado = -lado; }
+    const niv = (nivelesDe(perfil, "basica") || []).map((n) => ({ h: numeroCampo(n.altura), nombre: String(n.nombre || ""), A: numeroCampo(n.A) })).filter((n) => n.h != null);
+    const cara = (niv.find((n) => n.A)?.A || 120) / 100;   // ancho de cara entre montantes (m)
+    media = () => cara / 2;
+    const esc_ = H / 100;   // sin perfil: los niveles del Prosecco de 100 m, llevados a esta altura
+    const base = niv.find((n) => /base/i.test(n.nombre))?.h ?? 1.9;
+    const riendas = niv.length ? niv.filter((n) => /rienda/i.test(n.nombre)).map((n) => n.h) : [14.5, 28.9, 41.5, 54.7, 69.1].map((h) => h * esc_).filter((h) => h < H * 0.8);
+    const antir = niv.length ? niv.filter((n) => /antirr?otor|e\.?a\.?t/i.test(n.nombre)).map((n) => n.h) : (H >= 80 ? [84.7, 96.7] : [56.7]).map((h) => h * (H >= 80 ? esc_ : H / 60));
+    const xl = CX - m(cara / 2), xr = CX + m(cara / 2);
+    // base piramidal (rótula) y montantes
+    s += `<path class="esq-fuste" d="M${CX} ${suelo}L${xl} ${y(base)}V${y(H)}M${CX} ${suelo}L${xr} ${y(base)}V${y(H)}"/>`;
+    // celosía: zigzag cada 0,6 m; en el tercio superior (tramos dobles), cruces cada 1,2 m
+    let p = "", lado = 0; const hx = H * 0.62;
+    for (let h = base; h <= hx; h += 0.6) { p += `${p ? "L" : "M"}${lado ? xr : xl} ${y(h)}`; lado ^= 1; }
+    for (let h = hx; h + 1.2 <= H + 0.01; h += 1.2) p += `M${xl} ${y(h)}L${xr} ${y(h + 1.2)}M${xr} ${y(h)}L${xl} ${y(h + 1.2)}`;
     s += `<path class="esq-celosia" d="${p}"/>`;
-    // riendas: los niveles del perfil (o cada ~ 1/3 de la altura si no hay perfil)
-    const niv = (nivelesDe(perfil, "basica") || []).map((n) => numeroCampo(n.altura)).filter((h) => h > 0);
-    for (const h of (niv.length ? niv : [H * 0.33, H * 0.66, H * 0.97])) {
-      const dx = Math.min(70, (h * ESQ_K) * 0.55);
-      s += `<line class="esq-rienda" x1="${ESQ_CX - 7}" y1="${y(h)}" x2="${ESQ_CX - 7 - dx}" y2="${y(h) + dx * 1.15}"/><line class="esq-rienda" x1="${ESQ_CX + 7}" y1="${y(h)}" x2="${ESQ_CX + 7 + dx}" y2="${y(h) + dx * 1.15}"/>`;
+    // riendas: tramo hacia los anclajes (cortado), y travesaño en el nivel
+    const tramoRienda = (x0, h, dir) => { const dx = Math.min(m(9), m(h) * 0.42); return `<line class="esq-rienda" x1="${x0}" y1="${y(h)}" x2="${x0 + dir * dx}" y2="${y(h) + dx * 1.15}"/>`; };
+    for (const h of riendas) s += `<line class="esq-trav" x1="${xl}" y1="${y(h)}" x2="${xr}" y2="${y(h)}"/>${tramoRienda(xl, h, -1)}${tramoRienda(xr, h, 1)}`;
+    // antirrotores (E.A.T.): brazos hasta 2,13 m del eje, con las riendas desde las puntas
+    for (const h of antir) {
+      const a = m(2.13);
+      s += `<path class="esq-antir" d="M${xl} ${y(h) - m(0.6)}L${CX - a} ${y(h)}L${xl} ${y(h) + m(0.6)}M${xr} ${y(h) - m(0.6)}L${CX + a} ${y(h)}L${xr} ${y(h) + m(0.6)}M${CX - a} ${y(h)}H${CX + a}"/>${tramoRienda(CX - a, h, -1)}${tramoRienda(CX + a, h, 1)}`;
     }
+    // coronamiento: soporte de antenas de doble aro Ø2,5 m (0,5 m bajo la punta, aros a 0,956 m) y pararrayos de 2 m
+    const r = m(1.25);
+    for (const h of [H - 0.5, H - 0.5 - 0.956]) s += `<line class="esq-aro" x1="${CX - r}" y1="${y(h)}" x2="${CX + r}" y2="${y(h)}"/>`;
+    s += `<line class="esq-aro" x1="${CX - r}" y1="${y(H - 0.5)}" x2="${CX - r}" y2="${y(H - 1.456)}"/><line class="esq-aro" x1="${CX + r}" y1="${y(H - 0.5)}" x2="${CX + r}" y2="${y(H - 1.456)}"/>`;
+    s += `<line class="esq-fuste" x1="${xl}" y1="${y(H)}" x2="${xr}" y2="${y(H)}"/><line class="esq-pararrayos" x1="${CX}" y1="${y(H)}" x2="${CX}" y2="${y(H + 2)}"/>`;
   } else {
-    s += `<path class="esq-mono" d="M${ESQ_CX - hw(0)} ${suelo}L${ESQ_CX - hw(H)} ${y(H)}H${ESQ_CX + hw(H)}L${ESQ_CX + hw(0)} ${suelo}Z"/>`;
+    // monopolo: diámetros de los tramos del perfil (cm a las alturas en cm), o un fuste de 1,1 a 0,5 m
+    const tr = (perfil?.datos?.tramos || []).map((t) => ({ h: numeroCampo(t.altura) / 100, d: numeroCampo(t.ancho) / 100 })).filter((t) => t.h != null && !isNaN(t.h) && t.d > 0).sort((a, b) => a.h - b.h);
+    const pts = tr.length >= 2 ? tr : [{ h: 0, d: 0.6 + H * 0.012 }, { h: H, d: 0.5 }];
+    media = (h) => { for (let i = 1; i < pts.length; i++) if (h <= pts[i].h) { const a = pts[i - 1], b = pts[i]; return (a.d + (b.d - a.d) * ((h - a.h) / Math.max(0.01, b.h - a.h))) / 2; } return pts[pts.length - 1].d / 2; };
+    const hs = [0, ...pts.map((t) => t.h), H].filter((h, i, l) => l.indexOf(h) === i).sort((a, b) => a - b);
+    s += `<path class="esq-mono" d="M${hs.map((h) => `${CX - m(media(h))} ${y(h)}`).join("L")}L${[...hs].reverse().map((h) => `${CX + m(media(h))} ${y(h)}`).join("L")}Z"/>`;
+    for (const t of pts.slice(1, -1)) s += `<line class="esq-trav" x1="${CX - m(media(t.h))}" y1="${y(t.h)}" x2="${CX + m(media(t.h))}" y2="${y(t.h)}"/>`;
+    s += `<line class="esq-pararrayos" x1="${CX}" y1="${y(H)}" x2="${CX}" y2="${y(H + 2)}"/>`;
   }
-  s += `<line class="esq-suelo" x1="${ESQ_CX - 60}" y1="${suelo}" x2="${ESQ_CX + 60}" y2="${suelo}"/>`;
+  s += `<line class="esq-suelo" x1="${CX - m(6)}" y1="${suelo}" x2="${CX + m(6)}" y2="${suelo}"/>`;
   // cotas: la punta y cada altura con objetos
   const cotas = [...new Set([H, ...alts].map((h) => Math.round(h * 100) / 100))].sort((a, b) => b - a);
   let ultY = -99;
   for (const h of cotas) {
-    const yy = Math.max(y(h), ultY + 11); ultY = yy;
-    s += `<g class="esq-cota"><text x="4" y="${yy - 2}">+${f1(h)}</text><path d="M34 ${y(h) - 5}h10l-5 5z"/><line x1="4" y1="${y(h)}" x2="${ESQ_CX - 14}" y2="${y(h)}"/></g>`;
+    const yy = Math.max(y(h), ultY + 13); ultY = yy;
+    s += `<g class="esq-cota"><text x="2" y="${yy - 3}">+${f2(h)}</text><path d="M38 ${y(h) - 6}h12l-6 6z"/><line x1="2" y1="${y(h)}" x2="${CX - m(2.6)}" y2="${y(h)}"/></g>`;
   }
-  // objetos: a cada altura se reparten a los costados del fuste; las etiquetas van a la derecha sin pisarse
+  // objetos a escala real: antenas en sus soportes (a 0,6 m de la cara), radios pegados a la estructura
+  // (otro grupo a la misma altura va debajo), radioenlaces en la cara; con 3 o más, uno se ve de frente
   const lista = [...objs].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0));
   const porAlt = new Map();
   for (const x of lista) { const k = Math.round((Number(x.altura) || 0) * 10); if (!porAlt.has(k)) porAlt.set(k, []); porAlt.get(k).push(x); }
-  let etqY = -99, simb = "", etq = "";
-  for (const grupo of porAlt.values()) grupo.forEach((x, i) => {
-    const h = Number(x.altura) || 0, yc = y(h), t = tipoDeObjeto(x, cat), d = dimsDe(x), n = Math.max(1, Number(x.cantidad) || 1);
-    const sep = hw(h) + 3 + i * 9;                       // más objetos a la misma altura: más afuera
-    const pend = x.estado === "propuesto" ? " pend" : x.estado === "retiro_propuesto" ? " retiro" : "";
-    let g = "";
-    if (t === "Radioenlace") {
-      const r = Math.max(5, ((d.diam || 60) / 100) * ESQ_K * 1.4) / 2;
-      g = `<path d="M${ESQ_CX + sep} ${yc - r}a${r * 0.55} ${r} 0 0 1 0 ${r * 2}z"/><line x1="${ESQ_CX + hw(h)}" y1="${yc}" x2="${ESQ_CX + sep}" y2="${yc}"/>`;
-    } else if (t === "Radio") {
-      const a = Math.max(5, ((d.ancho || 300) / 1000) * ESQ_K * 2), al = Math.max(6, ((d.alto || 400) / 1000) * ESQ_K * 2);
-      g = `<rect x="${ESQ_CX - sep - a}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1"/>${n > 1 ? `<rect x="${ESQ_CX + sep}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1"/>` : ""}`;
-    } else if (t === "Cámara") {
-      g = `<circle cx="${ESQ_CX + sep + 4}" cy="${yc}" r="4"/>`;
-    } else {
-      const a = Math.max(5, ((d.ancho || 450) / 1000) * ESQ_K * 2), al = Math.max(9, ((d.alto || 2000) / 1000) * ESQ_K);
-      const r = (xx) => `<rect x="${xx}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1.5"/>`;
-      g = r(ESQ_CX - sep - a) + (n > 1 ? r(ESQ_CX + sep) : "") + (n > 2 ? `<rect class="frente" x="${ESQ_CX - a / 2}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1.5"/>` : "");
+  let simb = "", etq = "", etqY = -99;
+  for (const grupo of porAlt.values()) {
+    const h = Number(grupo[0].altura) || 0, yc = y(h), mh = media(h);
+    let antOff = mh + 0.6, radioBaja = 0;
+    for (const x of grupo) {
+      const t = tipoDeObjeto(x, cat), d = dimsDe(x), n = Math.max(1, Number(x.cantidad) || 1);
+      const pend = x.estado === "propuesto" ? " pend" : x.estado === "retiro_propuesto" ? " retiro" : "";
+      const rect = (cx, cy, w, hh, cls = "") => `<rect${cls ? ` class="${cls}"` : ""} x="${cx - w / 2}" y="${cy - hh / 2}" width="${w}" height="${hh}" rx="${Math.min(w, hh) * 0.12}"/>`;
+      let g = "", cyT = yc;
+      if (t === "Radioenlace") {
+        const r = m((d.diam || 60) / 200), off = CX + m(mh + 0.1);
+        g = `<path d="M${off} ${yc - r}a${r * 0.45} ${r} 0 0 1 0 ${r * 2}z"/><line x1="${CX + m(mh)}" y1="${yc}" x2="${off}" y2="${yc}"/>`;
+      } else if (t === "Radio") {
+        const w = m((d.ancho || 350) / 1000), hh = m((d.alto || 450) / 1000), cy = yc + m(radioBaja) ;
+        const dx = m(mh) + w / 2 + m(0.03);
+        g = rect(CX - dx, cy, w, hh) + (n > 1 ? rect(CX + dx, cy, w, hh) : "") + (n > 2 ? rect(CX, cy, w, hh, "frente") : "");
+        cyT = cy;
+        radioBaja += (d.alto || 450) / 1000 + 0.15;
+      } else if (t === "Cámara") {
+        g = `<circle cx="${CX + m(mh + 0.2)}" cy="${yc}" r="${m(0.12)}"/>`;
+      } else {
+        const w = m((d.ancho || 450) / 1000), hh = m((d.alto || 2000) / 1000), dx = m(antOff) + w / 2;
+        g = rect(CX - dx, yc, w, hh) + (n > 1 ? rect(CX + dx, yc, w, hh) : "") + (n > 2 ? rect(CX, yc, w, hh, "frente") : "")
+          + `<line x1="${CX - m(mh)}" y1="${yc}" x2="${CX - dx + w / 2}" y2="${yc}"/>${n > 1 ? `<line x1="${CX + m(mh)}" y1="${yc}" x2="${CX + dx - w / 2}" y2="${yc}"/>` : ""}`;
+        antOff += (d.ancho || 450) / 1000 + 0.25;
+      }
+      // zona para tocar, más grande que el objeto (los radios a escala son chiquitos)
+      simb += `<g class="esq-obj${pend}${String(x.id) === String(selId) ? " sel" : ""}" data-esq-obj="${x.id}"><rect class="toque" x="${CX - m(mh + 2.5)}" y="${cyT - 6}" width="${m(2 * (mh + 2.5))}" height="12"/>${g}</g>`;
     }
-    simb += `<g class="esq-obj${pend}${String(x.id) === String(selId) ? " sel" : ""}" data-esq-obj="${x.id}">${g}<rect class="toque" x="${ESQ_CX - 46}" y="${yc - 10}" width="92" height="20"/></g>`;
-    const ty = Math.max(yc, etqY + 22); etqY = ty;
-    etq += `<g class="esq-etq${String(x.id) === String(selId) ? " sel" : ""}" data-esq-obj="${x.id}"><path d="M${ESQ_CX + sep + 12} ${yc}L${ESQ_CX + 58} ${ty}H${ESQ_CX + 62}"/>
-      <text x="${ESQ_CX + 64}" y="${ty - 1}">${n > 1 ? `${n} × ` : ""}${esc(String(x.nombre || "").slice(0, 26))}</text><text class="sub" x="${ESQ_CX + 64}" y="${ty + 9}">${esc(x.empresa || "")} · ${f1(h)} m</text></g>`;
-  });
-  const alto = Math.max(suelo, etqY + 14) + 14;
-  // vista de entrada: la zona con objetos (la estructura entera queda en «Todo»)
-  const yo0 = alts.length ? Math.max(0, y(Math.max(...alts)) - 22) : 0, yo1 = alts.length ? Math.min(alto, Math.max(etqY + 16, y(Math.min(...alts)) + 24)) : alto;
-  const vbObj = alts.length && (yo1 - yo0) < alto * 0.7 ? `0 ${Math.round(yo0)} 330 ${Math.round(Math.max(yo1 - yo0, 160))}` : `0 0 330 ${alto}`;
-  return { svg: `<svg class="esq-svg" viewBox="${vbObj}" data-vb="0 0 330 ${alto}" data-vb-obj="${vbObj}" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Esquema de elevación de ${esc(o.codigo)}">${s}${etq}${simb}</svg>`, alto };
+    // la empresa (o empresas) de ese sector
+    const emps = [...new Set(grupo.map((x) => x.empresa).filter(Boolean))];
+    const sel = grupo.some((x) => String(x.id) === String(selId));
+    const ty = Math.max(yc, etqY + 16); etqY = ty;
+    etq += `<g class="esq-etq${sel ? " sel" : ""}" data-esq-obj="${(grupo.find((x) => String(x.id) === String(selId)) || grupo[0]).id}"><path d="M${CX + m(mh + 3.2)} ${yc}L${CX + m(6.4)} ${ty}H${CX + m(6.8)}"/><text x="${CX + m(7)}" y="${ty + 4}">${esc(emps.join(" · ") || "—")}</text></g>`;
+  }
+  const alto = Math.max(suelo, etqY + 10) + 16;
+  const top = y(H + 3);
+  const yo0 = alts.length ? Math.max(0, Math.min(top, y(Math.max(...alts)) - 30)) : 0, yo1 = alts.length ? Math.min(alto, Math.max(etqY + 14, y(Math.min(...alts)) + 40)) : alto;
+  const vbObj = alts.length && (yo1 - yo0) < alto * 0.7 ? `0 ${Math.round(yo0)} ${ESQ_W} ${Math.round(Math.max(yo1 - yo0, 200))}` : `0 0 ${ESQ_W} ${alto}`;
+  return { svg: `<svg class="esq-svg" viewBox="${vbObj}" data-vb="0 0 ${ESQ_W} ${alto}" data-vb-obj="${vbObj}" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Esquema de elevación de ${esc(o.codigo)}">${s}${etq}${simb}</svg>`, alto };
 }
 async function abrirObjetos(o) {
   const p = pantallaMedicion();
@@ -7150,10 +7189,15 @@ async function abrirObjetos(o) {
     const esq = $("#ob-esq", p), svg = $(".esq-svg", p);
     if (!esq || !svg) return;
     const todo = svg.dataset.vb.split(" ").map(Number);
-    const ponerVb = (vb) => { C.vb = vb; svg.setAttribute("viewBox", vb.map((v) => Math.round(v * 10) / 10).join(" ")); };
+    // el viewBox siempre con la proporción del dibujo en pantalla (agranda lo que haga falta alrededor del centro)
+    const ajustar = (vb) => { const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return vb; const a = r.height / r.width;
+      let [x, yy, w, h] = vb; if (h / w > a) { const w2 = h / a; x -= (w2 - w) / 2; w = w2; } else { const h2 = w * a; yy -= (h2 - h) / 2; h = h2; } return [x, yy, w, h]; };
+    // los textos y las líneas mantienen su tamaño en pantalla con cualquier zoom (--k: unidades por píxel)
+    const ponerVb = (vb, crudo) => { const v = crudo ? vb : ajustar(vb); C.vb = v; svg.setAttribute("viewBox", v.map((n) => Math.round(n * 10) / 10).join(" "));
+      const r = svg.getBoundingClientRect(); if (r.width) svg.style.setProperty("--k", (v[2] / r.width).toFixed(4)); };
     const animar = (dest) => {
-      const ini = (svg.getAttribute("viewBox") || "").split(" ").map(Number), t0 = performance.now();
-      const paso = (t) => { const k = Math.min(1, (t - t0) / 260), e = 1 - (1 - k) ** 3; ponerVb(ini.map((v, i) => v + (dest[i] - v) * e)); if (k < 1) requestAnimationFrame(paso); };
+      const ini = (svg.getAttribute("viewBox") || "").split(" ").map(Number), t0 = performance.now(), fin = ajustar(dest);
+      const paso = (t) => { const k = Math.min(1, (t - t0) / 260), e = 1 - (1 - k) ** 3; ponerVb(ini.map((v, i) => v + (fin[i] - v) * e), true); if (k < 1) requestAnimationFrame(paso); };
       requestAnimationFrame(paso);
     };
     const aObjeto = (id, animado = true) => {
@@ -7166,8 +7210,15 @@ async function abrirObjetos(o) {
       const dest = [Math.max(0, x0 - (w - (x1 - x0)) / 2), cy - h / 2, w, h];
       animado ? animar(dest) : ponerVb(dest);
     };
-    if (C.vb) ponerVb(C.vb);
     const vbObj = svg.dataset.vbObj.split(" ").map(Number);
+    if (C.vb) ponerVb(C.vb, true); else ponerVb(C.vista === "todo" ? todo : vbObj);
+    // si cambia el tamaño del recuadro (se achica al bajar en el celular), se mantiene el centro
+    new ResizeObserver(() => {
+      if (!svg.isConnected) return;
+      if (esq.classList.contains("chico")) { if (!C.vbAntes) C.vbAntes = vbAhoraR(); ponerVb(vbObj); }
+      else if (C.vbAntes) { const v = C.vbAntes; C.vbAntes = null; ponerVb(v); }
+      else ponerVb(vbAhoraR());
+    }).observe(svg);
     $("#esq-todo", p).onclick = (ev) => { C.vista = C.vista === "todo" ? "obj" : "todo"; ev.currentTarget.textContent = C.vista === "todo" ? "Objetos" : "Todo"; animar(C.vista === "todo" ? todo : vbObj); };
     const escala = (f) => { const vb = (svg.getAttribute("viewBox") || "").split(" ").map(Number), cx = vb[0] + vb[2] / 2, cy = vb[1] + vb[3] / 2;
       const w = Math.min(todo[2] * 1.2, Math.max(60, vb[2] * f)), h = vb[3] * (w / vb[2]); animar([cx - w / 2, cy - h / 2, w, h]); };
@@ -7183,7 +7234,49 @@ async function abrirObjetos(o) {
     else if (!matchMedia("(min-width: 980px)").matches && cuerpo.scrollTop > abiertoHasta + 60) esq.classList.add("chico");
     if (C.irA) { const id = C.irA; C.irA = null; requestAnimationFrame(() => aObjeto(id)); }
     if (C.aFila) { const id = C.aFila; C.aFila = null; p.querySelector(`tr[data-fila-obj="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
-    svg.addEventListener("click", (ev) => { const g = ev.target.closest("[data-esq-obj]"); if (g) elegir(g.dataset.esqObj, true); else if (C.sel) elegir(C.sel); });
+    function vbAhoraR() { return (svg.getAttribute("viewBox") || "").split(" ").map(Number); }
+    // paneo: arrastrar con el dedo, con el botón izquierdo o con la rueda apretada; acercar: rueda o dos dedos
+    const vbAhora = () => (svg.getAttribute("viewBox") || "").split(" ").map(Number);
+    const punteros = new Map(); let arrastre = null, movio = false;
+    svg.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 && ev.button !== 1) return;
+      if (ev.button === 1) ev.preventDefault();
+      punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      svg.setPointerCapture(ev.pointerId);
+      movio = false;
+      arrastre = { vb: vbAhora(), pts: new Map([...punteros].map(([k, v]) => [k, { ...v }])) };
+    });
+    svg.addEventListener("pointermove", (ev) => {
+      if (!punteros.has(ev.pointerId) || !arrastre) return;
+      punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      const r = svg.getBoundingClientRect(), vb0 = arrastre.vb, k = vb0[2] / r.width;
+      const lista = [...punteros.entries()], ini = (id) => arrastre.pts.get(id);
+      if (lista.length === 1) {
+        const [id, p1] = lista[0], p0 = ini(id); if (!p0) return;
+        const dx = p1.x - p0.x, dy = p1.y - p0.y;
+        if (!movio && Math.hypot(dx, dy) < 5) return;
+        movio = true; ponerVb([vb0[0] - dx * k, vb0[1] - dy * k, vb0[2], vb0[3]], true);
+      } else if (lista.length >= 2) {
+        const [[ia, a], [ib, b]] = lista, a0 = ini(ia), b0 = ini(ib); if (!a0 || !b0) return;
+        movio = true;
+        const f = Math.hypot(a0.x - b0.x, a0.y - b0.y) / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+        const c0 = aUnidadesVb(vb0, r, (a0.x + b0.x) / 2, (a0.y + b0.y) / 2), w = Math.min(todo[2] * 1.5, Math.max(30, vb0[2] * f)), h = vb0[3] * (w / vb0[2]);
+        const cx = ((a.x + b.x) / 2 - r.left) / r.width, cy = ((a.y + b.y) / 2 - r.top) / r.height;
+        ponerVb([c0.x - w * cx, c0.y - h * cy, w, h], true);
+      }
+    });
+    const aUnidadesVb = (vb, r, px, py) => ({ x: vb[0] + ((px - r.left) / r.width) * vb[2], y: vb[1] + ((py - r.top) / r.height) * vb[3] });
+    const soltar = (ev) => { punteros.delete(ev.pointerId); arrastre = punteros.size ? { vb: vbAhora(), pts: new Map([...punteros].map(([k, v]) => [k, { ...v }])) } : null; };
+    svg.addEventListener("pointerup", soltar); svg.addEventListener("pointercancel", soltar);
+    svg.addEventListener("auxclick", (ev) => ev.preventDefault());
+    svg.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const r = svg.getBoundingClientRect(), vb = vbAhora(), f = Math.exp(ev.deltaY * 0.0015);
+      const c = aUnidadesVb(vb, r, ev.clientX, ev.clientY), w = Math.min(todo[2] * 1.5, Math.max(30, vb[2] * f)), h = vb[3] * (w / vb[2]);
+      const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+      ponerVb([c.x - w * fx, c.y - h * fy, w, h], true);
+    }, { passive: false });
+    svg.addEventListener("click", (ev) => { if (movio) { movio = false; return; } if (esq.classList.contains("chico")) return; const g = ev.target.closest("[data-esq-obj]"); if (g) elegir(g.dataset.esqObj, true); else if (C.sel) elegir(C.sel); });
     p.querySelectorAll("tr[data-fila-obj]").forEach((tr) => tr.addEventListener("click", (ev) => { if (!ev.target.closest("button")) elegir(tr.dataset.filaObj, false); }));
     esq.addEventListener("click", () => { if (esq.classList.contains("chico")) { esq.classList.remove("chico"); abiertoHasta = cuerpo.scrollTop; } });
   };
