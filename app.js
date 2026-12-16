@@ -7234,7 +7234,7 @@ async function abrirObjetos(o) {
     // celular: cuando el esquema queda arriba, fuera de la vista, se ve uno chico fijo (encima de la lista, sin correrla)
     const mini = $("#ob-mini", p);
     if (mini) {
-      const cl = svg.cloneNode(true); cl.removeAttribute("id"); cl.setAttribute("viewBox", vbObj.join(" ")); cl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const cl = svg.cloneNode(true); cl.removeAttribute("id"); cl.removeAttribute("role"); cl.removeAttribute("aria-label"); cl.setAttribute("aria-hidden", "true"); cl.classList.replace("esq-svg", "esq-mini"); cl.setAttribute("viewBox", vbObj.join(" ")); cl.setAttribute("preserveAspectRatio", "xMidYMid meet");
       const info = $(".ob-esq-info", p);
       mini.replaceChildren(cl); mini.insertAdjacentHTML("beforeend", `<span class="ob-mini-info">${info ? info.innerHTML.split("<br>").slice(0, 2).join(" · ") : "<small>Tocá un objeto de la lista para marcarlo acá. Tocá el dibujo para volver al esquema.</small>"}</span>`);
       const k = () => { const r = cl.getBoundingClientRect(); if (r.width) cl.style.setProperty("--k", Math.max(vbObj[2] / r.width, vbObj[3] / r.height).toFixed(4)); };

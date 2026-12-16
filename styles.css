@@ -1058,6 +1058,9 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
   background: var(--fondo); border: 0; border-bottom: 1px solid var(--linea-suave); color: var(--tinta); text-align: left; cursor: pointer; font: inherit; }
 .ob-mini.ver { display: flex; }
 .ob-mini svg { height: 100px; width: 42%; flex: none; pointer-events: none; }
+.esq-mini line, .esq-mini path, .esq-mini rect, .esq-mini circle { vector-effect: non-scaling-stroke; }
+.esq-mini .esq-etq text { font-size: calc(12.5px * var(--k)); }
+.esq-mini:has(.sel) .esq-obj:not(.sel), .esq-mini:has(.sel) .esq-etq:not(.sel) { opacity: .4; }
 .ob-mini-info { font-size: 13px; line-height: 1.35; }
 .ob-mini-info small { color: var(--tinta-suave); }
 @media (min-width: 980px) { .ob-mini-ancla { display: none; } }
