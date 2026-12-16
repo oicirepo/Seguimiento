@@ -997,7 +997,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .ob-esq.chico .ob-esq-info { padding: 2px 8px; font-size: 12px; }
 .ob-esq.chico .ob-esq-info br, .ob-esq.chico .ob-esq-info br ~ * { display: none; }
 .ob-esq-ayuda { margin: 4px 0 0; font-size: 12px; color: var(--tinta-suave); text-align: center; }
-.esq-fuste { stroke: #8A8F96; stroke-width: 1.4; }
+.esq-fuste { fill: none; stroke: #8A8F96; stroke-width: 1.4; }
 .esq-celosia { fill: none; stroke: #8A8F96; stroke-width: .6; }
 .esq-mono { fill: #3A3D42; stroke: #8A8F96; stroke-width: 1.2; }
 .esq-rienda { stroke: #6E737A; stroke-width: .8; stroke-dasharray: 3 2; }
@@ -1046,3 +1046,13 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .esq-svg line, .esq-svg path, .esq-svg rect, .esq-svg circle { vector-effect: non-scaling-stroke; }
 .esq-svg .esq-cota text { font-size: calc(10px * var(--k)); }
 .esq-svg .esq-etq text { font-size: calc(12.5px * var(--k)); }
+/* mediciones en la computadora: el esquema a la izquierda (como en Cargas reales) */
+@media (min-width: 980px) {
+  #med-cuerpo:has(> .med-esquema.fijo) { max-width: 1240px; display: grid; grid-template-columns: minmax(280px, 32%) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  #med-cuerpo:has(> .med-esquema.fijo) > * { grid-column: 2; }
+  #med-cuerpo > .med-esquema.fijo { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; margin: 0; padding: 8px 0; border: 0; flex-direction: column; align-items: center; justify-content: flex-start; gap: 16px; height: calc(100vh - 170px); }
+  #med-cuerpo > .med-esquema.fijo .med-planta { width: 170px; height: 170px; }
+  #med-cuerpo > .med-esquema.fijo .med-costado { width: 100%; max-width: 170px; flex: 1; min-height: 260px; height: auto; }
+  .medicion.con-teclado #med-cuerpo > .med-esquema.fijo .med-planta { width: 170px; height: 170px; }
+  .medicion.con-teclado #med-cuerpo > .med-esquema.fijo .med-costado { height: auto; }
+}

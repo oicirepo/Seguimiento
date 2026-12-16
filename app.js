@@ -6990,8 +6990,9 @@ function esquemaElevacion(o, perfil, objs, cat, selId) {
       const rect = (cx, cy, w, hh, cls = "") => `<rect${cls ? ` class="${cls}"` : ""} x="${cx - w / 2}" y="${cy - hh / 2}" width="${w}" height="${hh}" rx="${Math.min(w, hh) * 0.12}"/>`;
       let g = "", cyT = yc;
       if (t === "Radioenlace") {
-        const r = m((d.diam || 60) / 200), off = CX + m(mh + 0.1);
-        g = `<path d="M${off} ${yc - r}a${r * 0.45} ${r} 0 0 1 0 ${r * 2}z"/><line x1="${CX + m(mh)}" y1="${yc}" x2="${off}" y2="${yc}"/>`;
+        // la parte curva (el plato) mira a la estructura; la boca, hacia afuera
+        const r = m((d.diam || 60) / 200), off = CX + m(mh + 0.1) + r * 0.45;
+        g = `<path d="M${off} ${yc - r}a${r * 0.45} ${r} 0 0 0 0 ${r * 2}z"/><line x1="${CX + m(mh)}" y1="${yc}" x2="${off - r * 0.45}" y2="${yc}"/>`;
       } else if (t === "Radio") {
         const w = m((d.ancho || 350) / 1000), hh = m((d.alto || 450) / 1000), cy = yc + m(radioBaja) ;
         const dx = m(mh) + w / 2 + m(0.03);
@@ -7013,7 +7014,7 @@ function esquemaElevacion(o, perfil, objs, cat, selId) {
     const emps = [...new Set(grupo.map((x) => x.empresa).filter(Boolean))];
     const sel = grupo.some((x) => String(x.id) === String(selId));
     const ty = Math.max(yc, etqY + 16); etqY = ty;
-    etq += `<g class="esq-etq${sel ? " sel" : ""}" data-esq-obj="${(grupo.find((x) => String(x.id) === String(selId)) || grupo[0]).id}"><path d="M${CX + m(mh + 3.2)} ${yc}L${CX + m(6.4)} ${ty}H${CX + m(6.8)}"/><text x="${CX + m(7)}" y="${ty + 4}">${esc(emps.join(" · ") || "—")}</text></g>`;
+    etq += `<g class="esq-etq${sel ? " sel" : ""}" data-esq-obj="${(grupo.find((x) => String(x.id) === String(selId)) || grupo[0]).id}"><path d="M${CX + m(mh + 3.2)} ${yc}L${CX + m(6.4)} ${ty}H${CX + m(6.8)}"/><text x="${CX + m(7)}" y="${ty}" dominant-baseline="central">${esc(emps.join(" · ") || "—")}</text></g>`;
   }
   const alto = Math.max(suelo, etqY + 10) + 16;
   const top = y(H + 3);
