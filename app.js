@@ -6905,6 +6905,83 @@ const leerDims = (f) => { const oculto = (k) => f[k].closest("[hidden]"); const 
   const txt = d.alto_mm != null || d.ancho_mm != null || d.prof_mm != null ? `${d.alto_mm ?? "—"} x ${d.ancho_mm ?? "—"} x ${d.prof_mm ?? "—"}` : d.diametro_cm != null ? `Ø ${d.diametro_cm} cm` : "";
   return { ...d, texto: txt }; };
 const ponerDims = (f, d) => { f.ancho_mm.value = d.ancho ?? ""; f.prof_mm.value = d.prof ?? ""; f.alto_mm.value = d.alto ?? ""; f.diametro_cm.value = d.diam ?? ""; };
+// ---- esquema de elevación de la estructura con sus objetos (Cargas reales)
+// Dibujo a escala de alturas (6 px por metro), como el alzado de los planos: cotas a la izquierda, la estructura
+// al centro (reticulado con riendas o monopolo), los objetos a su altura y las etiquetas a la derecha.
+const ESQ_K = 6, ESQ_CX = 118, ESQ_ARR = 26;
+const tipoDeObjeto = (x, cat) => {
+  const c = cat.find((y) => String(y.id) === String(x.objeto_id));
+  if (c?.tipo) return c.tipo;
+  if (x.diametro_cm != null || /enlace|grid|parab|uky|vhlp|\bmw\b/i.test(x.nombre || "")) return "Radioenlace";
+  if (/rru|aau|radio/i.test(x.nombre || "")) return "Radio";
+  if (/c[aá]mara/i.test(x.nombre || "")) return "Cámara";
+  return "Antena";
+};
+function esquemaElevacion(o, perfil, objs, cat, selId) {
+  const mastil = tipoEstructura(o) === "mastil";
+  const alts = objs.map((x) => Number(x.altura)).filter((h) => !isNaN(h));
+  const H = Math.max(alturaMetros(o) || 0, ...alts, 10);
+  const y = (h) => ESQ_ARR + (H - h) * ESQ_K, suelo = y(0);
+  const hw = (h) => (mastil ? 7 : 3.5 + 4.5 * (1 - h / H));   // media anchura del fuste a esa altura
+  const f1 = (v) => Number(v).toFixed(2);
+  let s = "";
+  // estructura
+  if (mastil) {
+    s += `<line class="esq-fuste" x1="${ESQ_CX - 7}" y1="${y(H)}" x2="${ESQ_CX - 7}" y2="${suelo}"/><line class="esq-fuste" x1="${ESQ_CX + 7}" y1="${y(H)}" x2="${ESQ_CX + 7}" y2="${suelo}"/>`;
+    let p = "", lado = -1;
+    for (let h = 0; h <= H; h += 2.5) { p += `${p ? "L" : "M"}${ESQ_CX + lado * 7} ${y(h)}`; lado = -lado; }
+    s += `<path class="esq-celosia" d="${p}"/>`;
+    // riendas: los niveles del perfil (o cada ~ 1/3 de la altura si no hay perfil)
+    const niv = (nivelesDe(perfil, "basica") || []).map((n) => numeroCampo(n.altura)).filter((h) => h > 0);
+    for (const h of (niv.length ? niv : [H * 0.33, H * 0.66, H * 0.97])) {
+      const dx = Math.min(70, (h * ESQ_K) * 0.55);
+      s += `<line class="esq-rienda" x1="${ESQ_CX - 7}" y1="${y(h)}" x2="${ESQ_CX - 7 - dx}" y2="${y(h) + dx * 1.15}"/><line class="esq-rienda" x1="${ESQ_CX + 7}" y1="${y(h)}" x2="${ESQ_CX + 7 + dx}" y2="${y(h) + dx * 1.15}"/>`;
+    }
+  } else {
+    s += `<path class="esq-mono" d="M${ESQ_CX - hw(0)} ${suelo}L${ESQ_CX - hw(H)} ${y(H)}H${ESQ_CX + hw(H)}L${ESQ_CX + hw(0)} ${suelo}Z"/>`;
+  }
+  s += `<line class="esq-suelo" x1="${ESQ_CX - 60}" y1="${suelo}" x2="${ESQ_CX + 60}" y2="${suelo}"/>`;
+  // cotas: la punta y cada altura con objetos
+  const cotas = [...new Set([H, ...alts].map((h) => Math.round(h * 100) / 100))].sort((a, b) => b - a);
+  let ultY = -99;
+  for (const h of cotas) {
+    const yy = Math.max(y(h), ultY + 11); ultY = yy;
+    s += `<g class="esq-cota"><text x="4" y="${yy - 2}">+${f1(h)}</text><path d="M34 ${y(h) - 5}h10l-5 5z"/><line x1="4" y1="${y(h)}" x2="${ESQ_CX - 14}" y2="${y(h)}"/></g>`;
+  }
+  // objetos: a cada altura se reparten a los costados del fuste; las etiquetas van a la derecha sin pisarse
+  const lista = [...objs].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0));
+  const porAlt = new Map();
+  for (const x of lista) { const k = Math.round((Number(x.altura) || 0) * 10); if (!porAlt.has(k)) porAlt.set(k, []); porAlt.get(k).push(x); }
+  let etqY = -99, simb = "", etq = "";
+  for (const grupo of porAlt.values()) grupo.forEach((x, i) => {
+    const h = Number(x.altura) || 0, yc = y(h), t = tipoDeObjeto(x, cat), d = dimsDe(x), n = Math.max(1, Number(x.cantidad) || 1);
+    const sep = hw(h) + 3 + i * 9;                       // más objetos a la misma altura: más afuera
+    const pend = x.estado === "propuesto" ? " pend" : x.estado === "retiro_propuesto" ? " retiro" : "";
+    let g = "";
+    if (t === "Radioenlace") {
+      const r = Math.max(5, ((d.diam || 60) / 100) * ESQ_K * 1.4) / 2;
+      g = `<path d="M${ESQ_CX + sep} ${yc - r}a${r * 0.55} ${r} 0 0 1 0 ${r * 2}z"/><line x1="${ESQ_CX + hw(h)}" y1="${yc}" x2="${ESQ_CX + sep}" y2="${yc}"/>`;
+    } else if (t === "Radio") {
+      const a = Math.max(5, ((d.ancho || 300) / 1000) * ESQ_K * 2), al = Math.max(6, ((d.alto || 400) / 1000) * ESQ_K * 2);
+      g = `<rect x="${ESQ_CX - sep - a}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1"/>${n > 1 ? `<rect x="${ESQ_CX + sep}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1"/>` : ""}`;
+    } else if (t === "Cámara") {
+      g = `<circle cx="${ESQ_CX + sep + 4}" cy="${yc}" r="4"/>`;
+    } else {
+      const a = Math.max(5, ((d.ancho || 450) / 1000) * ESQ_K * 2), al = Math.max(9, ((d.alto || 2000) / 1000) * ESQ_K);
+      const r = (xx) => `<rect x="${xx}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1.5"/>`;
+      g = r(ESQ_CX - sep - a) + (n > 1 ? r(ESQ_CX + sep) : "") + (n > 2 ? `<rect class="frente" x="${ESQ_CX - a / 2}" y="${yc - al / 2}" width="${a}" height="${al}" rx="1.5"/>` : "");
+    }
+    simb += `<g class="esq-obj${pend}${String(x.id) === String(selId) ? " sel" : ""}" data-esq-obj="${x.id}">${g}<rect class="toque" x="${ESQ_CX - 46}" y="${yc - 10}" width="92" height="20"/></g>`;
+    const ty = Math.max(yc, etqY + 22); etqY = ty;
+    etq += `<g class="esq-etq${String(x.id) === String(selId) ? " sel" : ""}" data-esq-obj="${x.id}"><path d="M${ESQ_CX + sep + 12} ${yc}L${ESQ_CX + 58} ${ty}H${ESQ_CX + 62}"/>
+      <text x="${ESQ_CX + 64}" y="${ty - 1}">${n > 1 ? `${n} × ` : ""}${esc(String(x.nombre || "").slice(0, 26))}</text><text class="sub" x="${ESQ_CX + 64}" y="${ty + 9}">${esc(x.empresa || "")} · ${f1(h)} m</text></g>`;
+  });
+  const alto = Math.max(suelo, etqY + 14) + 14;
+  // vista de entrada: la zona con objetos (la estructura entera queda en «Todo»)
+  const yo0 = alts.length ? Math.max(0, y(Math.max(...alts)) - 22) : 0, yo1 = alts.length ? Math.min(alto, Math.max(etqY + 16, y(Math.min(...alts)) + 24)) : alto;
+  const vbObj = alts.length && (yo1 - yo0) < alto * 0.7 ? `0 ${Math.round(yo0)} 330 ${Math.round(Math.max(yo1 - yo0, 160))}` : `0 0 330 ${alto}`;
+  return { svg: `<svg class="esq-svg" viewBox="${vbObj}" data-vb="0 0 330 ${alto}" data-vb-obj="${vbObj}" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Esquema de elevación de ${esc(o.codigo)}">${s}${etq}${simb}</svg>`, alto };
+}
 async function abrirObjetos(o) {
   const p = pantallaMedicion();
   p.innerHTML = `${barraMed(`Cargas reales · ${esc(o.codigo)}`, "Volver", `<button class="boton boton-chico" type="button" id="ob-catalogo">Catálogo</button>`)}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
@@ -6925,7 +7002,8 @@ async function abrirObjetos(o) {
   const instalados = objs.filter((x) => x.estado === "instalado" || x.estado === "retiro_propuesto");
   const pendientes = objs.filter((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto");
   const propia = empresaPropia();
-  const C = { perfil, empresa: oficina ? "" : propia, tipo: "", editando: null };
+  const C = { perfil, empresa: oficina ? "" : propia, tipo: "", editando: null, formAbierto: false, sel: null, zoom: false };
+  cuerpo.classList.add("ob-ancho");
   const empresas = [...new Set([...nombresEmpresas(), ...cat.flatMap(empresasDe), ...objs.map((x) => x.empresa)].filter((e) => e && !/^sin empresa$/i.test(e)))];
   const desc = (x) => `${numero(Number(x.cantidad) || 0, 0)} × ${esc(x.nombre)}${x.altura != null && x.altura !== "" ? ` a ${numero(Number(x.altura), Number.isInteger(Number(x.altura)) ? 0 : 1)} m` : ""}`;
   const filaInst = (x) => {
@@ -6933,7 +7011,7 @@ async function abrirObjetos(o) {
     const accion = x.estado === "retiro_propuesto" ? `<span class="ob-estado">retiro propuesto</span>`
       : oficina ? `<span class="ob-botones"><button type="button" class="boton boton-chico" data-editar-obj="${x.id}">Editar</button><button type="button" class="boton boton-chico" data-retirar="${x.id}">Retirar</button></span>`
       : esAntel(x.empresa) ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Proponer retiro</button>` : "";
-    return `<tr${x.estado === "retiro_propuesto" ? ' class="ob-pend"' : ""}><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${textoDims(dimsDe(x)) ? `<small>${esc(textoDims(dimsDe(x)))}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
+    return `<tr data-fila-obj="${x.id}" class="${x.estado === "retiro_propuesto" ? "ob-pend " : ""}${String(x.id) === String(C.sel) ? "sel" : ""}"><td>${x.altura ?? "—"}</td><td><b>${esc(x.nombre)}</b>${textoDims(dimsDe(x)) ? `<small>${esc(textoDims(dimsDe(x)))}</small>` : ""}</td><td>${numero(Number(x.cantidad) || 0, 0)}</td>
       <td>${x.peso != null && x.peso !== "" ? pesoTxt(x.peso) : '<span class="falta">sin peso</span>'}</td><td>${pt == null ? "—" : kg(pt)}</td>
       <td><small>${esc(x.cargado_por || "")}${x.cargado ? `<br>${fecha(String(x.cargado).slice(0, 10))}` : ""}</small></td><td>${accion}</td></tr>`;
   };
@@ -6949,19 +7027,29 @@ async function abrirObjetos(o) {
     const tipos = [...new Set([...catEmp.map((c) => c.tipo || "Otro")])].sort((a, b) => TIPOS_OBJETO.indexOf(a) - TIPOS_OBJETO.indexOf(b));
     if (C.tipo && !tipos.includes(C.tipo)) C.tipo = "";
     const catFil = catEmp.filter((c) => !C.tipo || (c.tipo || "Otro") === C.tipo);
-    cuerpo.innerHTML = `
+    const esqObjs = [...instalados, ...objs.filter((x) => x.estado === "propuesto")];
+    const selObj = objs.find((x) => String(x.id) === String(C.sel));
+    cuerpo.innerHTML = `<div class="ob-layout">
+      <aside class="ob-esq" id="ob-esq">
+        <div class="ob-esq-dibujo">${esquemaElevacion(o, C.perfil, esqObjs, cat, C.sel).svg}</div>
+        <div class="ob-esq-botones"><button type="button" class="boton boton-chico" id="esq-mas" title="Acercar">+</button><button type="button" class="boton boton-chico" id="esq-menos" title="Alejar">−</button><button type="button" class="boton boton-chico" id="esq-todo" title="Ver toda la estructura o solo la zona con objetos">${C.vista === "todo" ? "Objetos" : "Todo"}</button></div>
+        ${selObj ? `<div class="ob-esq-info"><b>${esc(selObj.empresa)}</b>${esAntel(selObj.empresa) ? "" : " <small>cositio</small>"} <br>${numero(Number(selObj.cantidad) || 0, 0)} × ${esc(selObj.nombre)} · ${selObj.altura ?? "—"} m${selObj.peso != null && selObj.peso !== "" ? ` · ${pesoTxt(selObj.peso)} c/u` : ""}${selObj.estado === "propuesto" ? " · <i>propuesto</i>" : selObj.estado === "retiro_propuesto" ? " · <i>retiro propuesto</i>" : ""}${textoDims(dimsDe(selObj)) ? `<br><small>${esc(textoDims(dimsDe(selObj)))}</small>` : ""}</div>`
+          : `<p class="ob-esq-ayuda">Tocá un objeto de la lista o del dibujo para marcarlo.</p>`}
+      </aside>
+      <div class="ob-principal">
       <p class="nota">${oficina ? `Los objetos de cositio los carga la oficina; los de ${esc(propia)} también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos.`
         : `Podés proponer instalar o retirar objetos de ${esc(propia)}. La oficina de mantenimiento los aprueba.`}</p>
       ${pendientes.length ? `<h3>Pendientes de aprobar (${pendientes.length})</h3><ul class="ob-pendientes">${[...pendientes].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map((x) => `<li>
         <span><b>${x.estado === "propuesto" ? "Instalar" : "Retirar"}</b> ${desc(x)} <span class="med-chip">${esc(x.empresa)}</span><br><small>Propuesto por ${esc(x.propuesto_por || "—")}${x.propuesto ? `, ${fechaHora(x.propuesto)}` : ""}${x.nota ? ` · ${esc(x.nota)}` : ""}</small></span>
         <span class="ob-botones">${oficina ? `<button type="button" class="boton boton-chico boton-primario" data-resolver="${x.id}:1">Aprobar</button><button type="button" class="boton boton-chico" data-resolver="${x.id}:0">Rechazar</button>`
           : x.estado === "propuesto" && x.propuesto_por === yo ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Cancelar</button>` : '<small class="nota">esperando a la oficina</small>'}</span></li>`).join("")}</ul>` : ""}
-      <h3>Instalados</h3>
+      <div class="ob-titulo-inst"><h3>Instalados</h3><button type="button" class="boton boton-primario boton-chico" id="ob-abrir-form">${oficina ? "+ Cargar objeto" : "+ Proponer objeto"}</button></div>
       ${instalados.length ? porEmpresa(instalados).map(([emp, l]) => `<h4 class="ob-empresa">${esc(emp)} <small>${esAntel(emp) || /^sin empresa$/i.test(emp) ? "" : "cositio"}</small></h4>
         <div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-obj"><thead><tr><th>Altura (m)</th><th>Objeto</th><th>Cant.</th><th>Peso unit.</th><th>Peso total</th><th>Cargado por</th><th></th></tr></thead>
         <tbody>${[...l].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map(filaInst).join("")}</tbody></table></div>`).join("")
         : `<p class="nota">Todavía no hay objetos cargados en esta estructura.</p>`}
-      <h3 id="ob-titulo">${C.editando ? `Editar: ${esc(C.editando.nombre)}` : oficina ? "Agregar objeto" : `Proponer instalar un objeto de ${esc(propia)}`}</h3>
+      <div class="ob-modal" id="ob-modal" ${C.formAbierto ? "" : "hidden"}><div class="ob-dialogo" role="dialog" aria-modal="true" aria-labelledby="ob-titulo">
+      <div class="ob-dialogo-barra"><h3 id="ob-titulo">${C.editando ? `Editar: ${esc(C.editando.nombre)}` : oficina ? "Cargar objeto" : `Proponer instalar un objeto de ${esc(propia)}`}</h3><button type="button" class="boton boton-chico" id="ob-cerrar-form" aria-label="Cerrar">✕</button></div>
       <form class="form ob-form" id="ob-form" novalidate>
         <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : [propia]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
         <label>Tipo<select name="tipo"><option value="">${tipos.length ? "— todos —" : "—"}</option>${tipos.map((t) => `<option ${t === C.tipo ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
@@ -6971,22 +7059,23 @@ async function abrirObjetos(o) {
         ${camposDims()}
         <label>Nota (opcional)<input name="nota" autocomplete="off" placeholder="Ej. sector, orden de trabajo"></label>
         <p class="error" id="ob-error" hidden></p>
-        ${C.editando ? '<div class="dos"><button class="boton" type="button" id="ob-cancelar">Cancelar</button><button class="boton boton-primario" type="submit">Guardar cambios</button></div>'
-          : `<button class="boton boton-primario" type="submit">${oficina ? "Instalar" : "Proponer instalación"}</button>`}
-      </form>
+        <div class="dos"><button class="boton" type="button" id="ob-cancelar">Cancelar</button><button class="boton boton-primario" type="submit">${C.editando ? "Guardar cambios" : oficina ? "Instalar" : "Proponer instalación"}</button></div>
+      </form></div></div>
       <h3>Comparación con las previstas</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
       <div id="cg-cmp">${comparacionHtml(C.perfil?.datos?.cargas || [], cmpReal)}</div>
       ${objs.some((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto") ? `<details class="ob-registro"><summary>Si se aprueban las propuestas pendientes</summary>${comparacionHtml(C.perfil?.datos?.cargas || [], cmpProp)}</details>` : ""}
       <details class="ob-registro" ${datos.registro?.length ? "" : "hidden"}><summary>Registro (${datos.registro?.length || 0})</summary>
-        <ul>${(datos.registro || []).map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>`;
+        <ul>${(datos.registro || []).map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>
+      </div></div>`;
     enlazar();
+    enlazarEsquema();
   };
   const enlazar = () => {
     enlazarElegirPerfil(p, o, C, pintar, () => abrirObjetos(o));
     const f = $("#ob-form", p);
     const elegido = () => cat.find((c) => String(c.id) === f.objeto.value);
     const dimsSegunTipo = () => ajustarDims(f, elegido()?.tipo || C.tipo || (C.editando ? cat.find((c) => String(c.id) === String(C.editando.objeto_id))?.tipo : "") || "");
-    const volverAlForm = () => { pintar(); $("#ob-form", p)?.scrollIntoView({ block: "nearest" }); };
+    const volverAlForm = () => { pintar(); };
     f.empresa.onchange = () => { C.empresa = f.empresa.value; volverAlForm(); };
     f.tipo.onchange = () => { C.tipo = f.tipo.value; volverAlForm(); $("#ob-form [name=objeto]", p)?.focus(); };
     f.objeto.onchange = () => {
@@ -7027,12 +7116,17 @@ async function abrirObjetos(o) {
       f.altura.value = x.altura ?? ""; f.cantidad.value = x.cantidad ?? 1; f.peso.value = x.peso ?? ""; ponerDims(f, dimsDe(x)); f.nota.value = x.nota || "";
     }
     dimsSegunTipo();
-    $("#ob-cancelar", p)?.addEventListener("click", () => { C.editando = null; C.empresa = ""; C.tipo = ""; pintar(); });
+    const cerrarForm = () => { C.editando = null; C.lleno = false; C.formAbierto = false; C.empresa = oficina ? "" : propia; C.tipo = ""; pintar(); };
+    $("#ob-cancelar", p)?.addEventListener("click", cerrarForm);
+    $("#ob-cerrar-form", p)?.addEventListener("click", cerrarForm);
+    $("#ob-modal", p)?.addEventListener("click", (ev) => { if (ev.target.id === "ob-modal") cerrarForm(); });
+    $("#ob-modal", p)?.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarForm(); });
+    $("#ob-abrir-form", p)?.addEventListener("click", () => { C.formAbierto = true; C.editando = null; C.lleno = false; pintar(); setTimeout(() => $("#ob-form [name=" + (oficina ? "empresa" : "tipo") + "]", p)?.focus(), 30); });
     p.querySelectorAll("[data-editar-obj]").forEach((b) => (b.onclick = () => {
       const x = objs.find((y) => String(y.id) === b.dataset.editarObj);
       const enCat = cat.find((c) => String(c.id) === String(x.objeto_id));
-      C.editando = x; C.lleno = false; C.empresa = x.empresa; C.tipo = enCat ? enCat.tipo || "Otro" : "";
-      pintar(); $("#ob-form", p)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      C.editando = x; C.lleno = false; C.empresa = x.empresa; C.tipo = enCat ? enCat.tipo || "Otro" : ""; C.formAbierto = true;
+      pintar();
     }));
     p.querySelectorAll("[data-retirar]").forEach((b) => (b.onclick = async () => {
       const x = objs.find((y) => String(y.id) === b.dataset.retirar);
@@ -7050,6 +7144,56 @@ async function abrirObjetos(o) {
       catch (e) { aviso(e.message, true, 8000); }
     }));
   };
+  // el esquema: tocar un objeto (en la lista o en el dibujo) lo marca; + / − / Todo para el zoom.
+  // En el celular va arriba y se achica al bajar por la lista (tocándolo vuelve a crecer).
+  const enlazarEsquema = () => {
+    const esq = $("#ob-esq", p), svg = $(".esq-svg", p);
+    if (!esq || !svg) return;
+    const todo = svg.dataset.vb.split(" ").map(Number);
+    const ponerVb = (vb) => { C.vb = vb; svg.setAttribute("viewBox", vb.map((v) => Math.round(v * 10) / 10).join(" ")); };
+    const animar = (dest) => {
+      const ini = (svg.getAttribute("viewBox") || "").split(" ").map(Number), t0 = performance.now();
+      const paso = (t) => { const k = Math.min(1, (t - t0) / 260), e = 1 - (1 - k) ** 3; ponerVb(ini.map((v, i) => v + (dest[i] - v) * e)); if (k < 1) requestAnimationFrame(paso); };
+      requestAnimationFrame(paso);
+    };
+    const aObjeto = (id, animado = true) => {
+      const g = svg.querySelector(`.esq-obj[data-esq-obj="${id}"]`), e = svg.querySelector(`.esq-etq[data-esq-obj="${id}"]`);
+      if (!g) return;
+      const b1 = g.getBBox(), b2 = e ? e.getBBox() : b1;
+      const x0 = Math.min(b1.x, b2.x) - 14, x1 = Math.max(b1.x + b1.width, b2.x + b2.width) + 10, cy = (b1.y + b1.height / 2 + b2.y + b2.height / 2) / 2;
+      const dib = $(".ob-esq-dibujo", p) || esq;
+      const w = Math.max(x1 - x0, 150), h = w * (dib.clientHeight / Math.max(1, dib.clientWidth)) || w * 1.2;
+      const dest = [Math.max(0, x0 - (w - (x1 - x0)) / 2), cy - h / 2, w, h];
+      animado ? animar(dest) : ponerVb(dest);
+    };
+    if (C.vb) ponerVb(C.vb);
+    const vbObj = svg.dataset.vbObj.split(" ").map(Number);
+    $("#esq-todo", p).onclick = (ev) => { C.vista = C.vista === "todo" ? "obj" : "todo"; ev.currentTarget.textContent = C.vista === "todo" ? "Objetos" : "Todo"; animar(C.vista === "todo" ? todo : vbObj); };
+    const escala = (f) => { const vb = (svg.getAttribute("viewBox") || "").split(" ").map(Number), cx = vb[0] + vb[2] / 2, cy = vb[1] + vb[3] / 2;
+      const w = Math.min(todo[2] * 1.2, Math.max(60, vb[2] * f)), h = vb[3] * (w / vb[2]); animar([cx - w / 2, cy - h / 2, w, h]); };
+    $("#esq-mas", p).onclick = () => escala(0.6);
+    $("#esq-menos", p).onclick = () => escala(1 / 0.6);
+    const elegir = (id, desdeDibujo) => {
+      C.sel = String(C.sel) === String(id) ? null : String(id);
+      C.irA = C.sel; C.aFila = desdeDibujo && C.sel;
+      if (C.sel) { abiertoHasta = cuerpo.scrollTop; C.esqGrande = true; }
+      pintar();
+    };
+    if (C.esqGrande) { esq.classList.remove("chico"); C.esqGrande = false; }
+    else if (!matchMedia("(min-width: 980px)").matches && cuerpo.scrollTop > abiertoHasta + 60) esq.classList.add("chico");
+    if (C.irA) { const id = C.irA; C.irA = null; requestAnimationFrame(() => aObjeto(id)); }
+    if (C.aFila) { const id = C.aFila; C.aFila = null; p.querySelector(`tr[data-fila-obj="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    svg.addEventListener("click", (ev) => { const g = ev.target.closest("[data-esq-obj]"); if (g) elegir(g.dataset.esqObj, true); else if (C.sel) elegir(C.sel); });
+    p.querySelectorAll("tr[data-fila-obj]").forEach((tr) => tr.addEventListener("click", (ev) => { if (!ev.target.closest("button")) elegir(tr.dataset.filaObj, false); }));
+    esq.addEventListener("click", () => { if (esq.classList.contains("chico")) { esq.classList.remove("chico"); abiertoHasta = cuerpo.scrollTop; } });
+  };
+  let abiertoHasta = 0;
+  cuerpo.addEventListener("scroll", () => {
+    const esq = $("#ob-esq", p);
+    if (!esq || matchMedia("(min-width: 980px)").matches) return;
+    if (cuerpo.scrollTop > abiertoHasta + 60) esq.classList.add("chico");
+    else if (cuerpo.scrollTop < 20) { esq.classList.remove("chico"); abiertoHasta = 0; }
+  }, { passive: true });
   pintar();
 }
 // catálogo de objetos (Ajustes): cualquier editor agrega, cambia o elimina; queda registrado quién
