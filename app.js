@@ -7028,6 +7028,7 @@ async function abrirObjetos(o) {
   p.querySelector("[data-volver]").onclick = cerrarMedicion;
   $("#ob-catalogo", p).onclick = () => abrirCatalogo(() => abrirObjetos(o));
   let datos, cat;
+  await cargarPerfiles(true).catch(() => {});   // al día: si se acaba de crear el perfil de la licitación, lo toma
   const [{ perfil, por }] = await Promise.all([perfilDeEstructura(o),
     S.api.objetos(o.id).then((d) => (datos = d)).catch((e) => (datos = { error: e.message })),
     S.api.catalogo().then((c) => (cat = c)).catch(() => (cat = [])), cargarEmpresas()]);
@@ -7075,6 +7076,7 @@ async function abrirObjetos(o) {
         <div class="ob-esq-botones"><button type="button" class="boton boton-chico" id="esq-mas" title="Acercar">+</button><button type="button" class="boton boton-chico" id="esq-menos" title="Alejar">−</button><button type="button" class="boton boton-chico" id="esq-todo" title="Ver toda la estructura o solo la zona con objetos">${C.vista === "todo" ? "Objetos" : "Todo"}</button></div>
         ${selObj ? `<div class="ob-esq-info"><b>${esc(selObj.empresa)}</b>${esAntel(selObj.empresa) ? "" : " <small>cositio</small>"} <br>${numero(Number(selObj.cantidad) || 0, 0)} × ${esc(selObj.nombre)} · ${selObj.altura ?? "—"} m${selObj.peso != null && selObj.peso !== "" ? ` · ${pesoTxt(selObj.peso)} c/u` : ""}${selObj.estado === "propuesto" ? " · <i>propuesto</i>" : selObj.estado === "retiro_propuesto" ? " · <i>retiro propuesto</i>" : ""}${textoDims(dimsDe(selObj)) ? `<br><small>${esc(textoDims(dimsDe(selObj)))}</small>` : ""}</div>`
           : `<p class="ob-esq-ayuda">Tocá un objeto de la lista o del dibujo para marcarlo.</p>`}
+        <p class="ob-esq-ayuda">${C.perfil ? `Estructura según el perfil «${esc(C.perfil.nombre)}».` : `Sin perfil: ${tipoEstructura(o) === "mastil" ? "riendas, antirrotores y cara como el Prosecco de 100 m" : "fuste de 1,1 a 0,5 m"}, llevado a ${numero(alturaMetros(o) || 0, 0)} m.`}</p>
       </aside>
       <div class="ob-principal">
       <p class="nota">${oficina ? `Los objetos de cositio los carga la oficina; los de ${esc(propia)} también se pueden proponer desde afuera y quedan pendientes hasta aprobarlos.`

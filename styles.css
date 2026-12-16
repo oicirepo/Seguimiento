@@ -591,7 +591,8 @@ body.con-medicion { overflow: hidden; }
 .med-pestanas { display: flex; border-bottom: 1px solid var(--linea-suave); background: #1E1E1E; }
 .med-pestanas button { flex: 1; padding: 11px 4px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--tinta-suave); font: 600 14px/1 var(--texto); cursor: pointer; }
 .med-pestanas button[aria-selected="true"] { color: var(--tinta); border-bottom-color: var(--acento); }
-.med-cuerpo { flex: 1; overflow: auto; padding: 14px 14px 24px; max-width: 760px; width: 100%; margin: 0 auto; }
+/* el cuerpo ocupa todo el ancho (la barra de desplazamiento queda en el borde de la pantalla); el contenido se centra con el relleno */
+.med-cuerpo { flex: 1; overflow: auto; padding: 14px max(14px, calc((100% - 760px) / 2)) 24px; width: 100%; margin: 0; }
 .med-pie { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--linea-suave); background: #1A1A1A; font-size: 13px; color: var(--tinta-suave); cursor: pointer; }
 .med-pie b { color: var(--tinta); }
 .med-chip { display: inline-block; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--linea); font-size: 12px; font-weight: 700; color: var(--tinta-suave); }
@@ -977,7 +978,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .filtro-fecha .nota { margin: 0; }
 
 /* Cargas reales: esquema de elevación + lista; el formulario se abre en una ventana */
-.med-cuerpo.ob-ancho { max-width: none; }
+.med-cuerpo.ob-ancho { padding-left: 14px; padding-right: 14px; }
 .ob-titulo-inst { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ob-titulo-inst h3 { margin-bottom: 8px; }
 .tabla-obj tbody tr[data-fila-obj] { cursor: pointer; }
@@ -1048,7 +1049,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .esq-svg .esq-etq text { font-size: calc(12.5px * var(--k)); }
 /* mediciones en la computadora: el esquema a la izquierda (como en Cargas reales) */
 @media (min-width: 980px) {
-  #med-cuerpo:has(> .med-esquema.fijo) { max-width: 1240px; display: grid; grid-template-columns: minmax(280px, 32%) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  #med-cuerpo:has(> .med-esquema.fijo) { padding-left: max(14px, calc((100% - 1240px) / 2)); padding-right: max(14px, calc((100% - 1240px) / 2)); display: grid; grid-template-columns: minmax(280px, 32%) minmax(0, 1fr); column-gap: 28px; align-items: start; }
   #med-cuerpo:has(> .med-esquema.fijo) > * { grid-column: 2; }
   #med-cuerpo > .med-esquema.fijo { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: 0; margin: 0; padding: 8px 0; border: 0; flex-direction: column; align-items: center; justify-content: flex-start; gap: 16px; height: calc(100vh - 170px); }
   #med-cuerpo > .med-esquema.fijo .med-planta { width: 170px; height: 170px; }
