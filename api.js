@@ -9,6 +9,35 @@ const CLAVE = { estructura: "estructura_id", obra: "obra_id" };
 
 const sinConfirmar = (e) => /not.?verified|not.?confirmed/i.test(`${e?.code || ""} ${e?.message || ""}`);
 
+// ---- fotos y audios del cuaderno guardados en el dispositivo hasta subirlos (IndexedDB: aguanta archivos grandes
+// y sin señal; la lista de cambios pendientes solo guarda la clave)
+const IDB_NOMBRE = "obras-oici-adjuntos";
+function abrirIdb() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open(IDB_NOMBRE, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("adjuntos");
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  });
+}
+async function idb(modo, fn) {
+  const db = await abrirIdb();
+  return new Promise((ok, mal) => {
+    const tx = db.transaction("adjuntos", modo), st = tx.objectStore("adjuntos"), r = fn(st);
+    tx.oncomplete = () => { ok(r?.result); db.close(); }; tx.onerror = () => { mal(tx.error); db.close(); };
+  });
+}
+export async function guardarAdjuntoLocal(blob) {
+  const clave = `a${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await idb("readwrite", (st) => st.put(blob, clave));
+  return clave;
+}
+export const leerAdjuntoLocal = (clave) => idb("readonly", (st) => st.get(clave));
+export const borrarAdjuntoLocal = (clave) => idb("readwrite", (st) => st.delete(clave)).catch(() => {});
+export const blobABase64 = (blob) => new Promise((ok, mal) => {
+  const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = () => mal(fr.error); fr.readAsDataURL(blob);
+});
+const faltaParte64 = (e) => /cuaderno_agregar|adjunto|schema cache|could not find the function/i.test(e?.message || String(e || ""));
+
 function chequear({ data, error }, que) {
   if (error) throw new Error(`${que}: ${error.message || error}`);
   return data;
@@ -186,8 +215,43 @@ async function crearNeon() {
     },
     async agregarNota(tipo, id, nota) {
       // el origen solo va en las de mantenimiento (sql/parte46): las de obra andan igual sin esa parte
-      const { origen, ...resto } = nota;
-      chequear(await neon.from("cuaderno").insert({ ...resto, ...(origen === "mantenimiento" ? { origen } : {}), [CLAVE[tipo]]: id }), "Guardar en el cuaderno");
+      const { origen, adjuntos, ...resto } = nota;
+      if (!adjuntos?.length) {
+        chequear(await neon.from("cuaderno").insert({ ...resto, ...(origen === "mantenimiento" ? { origen } : {}), [CLAVE[tipo]]: id }), "Guardar en el cuaderno");
+        return;
+      }
+      // con fotos o audio (sql/parte64): la entrada primero, para tener su número, y después cada archivo
+      const { data: nid, error } = await neon.rpc("cuaderno_agregar", { p_estructura: tipo === "estructura" ? id : null, p_obra: tipo === "obra" ? id : null,
+        p_fecha: resto.fecha, p_tipo: resto.tipo, p_texto: resto.texto, p_origen: origen || "obra" });
+      if (error) throw new Error(faltaParte64(error) ? "Para guardar fotos y audios falta preparar la base (sql/parte64)." : `Guardar en el cuaderno: ${error.message}`);
+      await this.agregarAdjuntos(nid, adjuntos);
+      return nid;
+    },
+    // fotos y audios de una entrada: se suben de a uno, desde el dispositivo
+    async agregarAdjuntos(notaId, adjuntos) {
+      for (const a of adjuntos) {
+        const blob = a.blob || await leerAdjuntoLocal(a.clave);
+        if (!blob) continue;   // ya subido antes (un reintento)
+        const { error } = await neon.rpc("adjunto_agregar", { p_nota: notaId, p_tipo: a.tipo, p_mime: a.mime, p_datos: await blobABase64(blob),
+          p_ancho: a.ancho ?? null, p_alto: a.alto ?? null, p_duracion: a.duracion_s ?? null, p_transcripcion: a.transcripcion ?? null, p_orden: a.orden ?? 0 });
+        if (error) throw new Error(faltaParte64(error) ? "Para guardar fotos y audios falta preparar la base (sql/parte64)." : `Subir ${a.tipo === "audio" ? "el audio" : "una foto"}: ${error.message}`);
+        if (a.clave) await borrarAdjuntoLocal(a.clave);
+      }
+    },
+    async adjuntos(notaIds) {
+      if (!notaIds?.length) return [];
+      const { data, error } = await neon.rpc("adjuntos_de", { p_notas: notaIds });
+      if (error) { if (faltaParte64(error)) return []; throw new Error(`Fotos y audios: ${error.message}`); }
+      return data || [];
+    },
+    async adjuntoDatos(id) {
+      const { data, error } = await neon.rpc("adjunto_datos", { p_id: id });
+      if (error) throw new Error(`Foto o audio: ${error.message}`);
+      return data;
+    },
+    async borrarAdjunto(id) {
+      const { error } = await neon.rpc("adjunto_borrar", { p_id: id });
+      if (error) throw new Error(`Quitar la foto o el audio: ${error.message}`);
     },
     // cambiar y borrar entradas (sql/parte33): si la base no deja, no vuelve ninguna fila
     async editarNota(idNota, cambios) {
@@ -476,7 +540,7 @@ function crearDemo() {
   ].map((x) => ({ creado_por: "Relevamiento inicial", empresas: [x.empresa], ...x }));
   const objDemo = [], regDemo = [], empDemo = { extra: [], borradas: [], propia: "Antel" };
   let hid = 1, cid = 1;
-  const hitos = [], cuaderno = [];
+  const hitos = [], cuaderno = [], adjDemo = []; let adjId = 1;
   for (const [tipo, lista] of [["estructura", est], ["obra", obr]]) {
     for (const o of lista) {
       plant[tipo].forEach((nombre, i) => {
@@ -855,7 +919,24 @@ function crearDemo() {
       if (e && antes !== ahora && (!e.fin_previsto || (antes && e.fin_previsto === mas2(antes)))) e.fin_previsto = ahora ? mas2(ahora) : null;
       recalcular(h.estructura_id ? "estructura" : "obra", h.estructura_id || h.obra_id);
     },
-    async agregarNota(t, id, nota) { cuaderno.push({ id: cid++, [clave(t)]: id, ...nota }); },
+    async agregarNota(t, id, nota) {
+      const { adjuntos, ...resto } = nota, nid = cid++;
+      cuaderno.push({ id: nid, [clave(t)]: id, ...resto });
+      if (adjuntos?.length) await this.agregarAdjuntos(nid, adjuntos);
+      return nid;
+    },
+    async agregarAdjuntos(nid, adjuntos) {
+      for (const a of adjuntos) {
+        const blob = a.blob || await leerAdjuntoLocal(a.clave);
+        if (!blob) continue;
+        adjDemo.push({ id: adjId++, nota_id: nid, tipo: a.tipo, mime: a.mime, ancho: a.ancho ?? null, alto: a.alto ?? null, duracion_s: a.duracion_s ?? null,
+          transcripcion: a.transcripcion ?? null, orden: a.orden ?? 0, bytes: blob.size, autor: "Ana", creado: new Date().toISOString(), b64: await blobABase64(blob) });
+        if (a.clave) await borrarAdjuntoLocal(a.clave);
+      }
+    },
+    async adjuntos(ids) { await espera(); return adjDemo.filter((a) => ids.includes(a.nota_id)).map(({ b64, ...r }) => r); },
+    async adjuntoDatos(id) { await espera(); return adjDemo.find((a) => a.id === id)?.b64 || null; },
+    async borrarAdjunto(id) { const i = adjDemo.findIndex((a) => a.id === id); if (i >= 0) adjDemo.splice(i, 1); },
     async editarNota(idNota, cambios) { await espera(); Object.assign(cuaderno.find((c) => c.id === idNota), cambios); },
     async borrarNota(idNota) { await espera(); cuaderno.splice(cuaderno.findIndex((c) => c.id === idNota), 1); },
     async cuadernoTodo() { await espera(); return structuredClone(cuaderno).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.id - b.id); },

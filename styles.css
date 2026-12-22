@@ -1065,3 +1065,41 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .ob-mini-info small { color: var(--tinta-suave); }
 @media (min-width: 980px) { .ob-mini-ancla { display: none; } }
 .ob-mini .esq-cota text { display: none; }
+
+/* cuaderno: notas de voz y fotos */
+.form-nota .adj-form { grid-column: 1 / -1; display: grid; gap: 8px; }
+.adj-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.adj-acciones .boton { display: inline-flex; align-items: center; gap: 6px; }
+.adj-acciones .boton.grabando { background: var(--error); border-color: var(--error); color: #fff; animation: adj-latido 1.2s ease-in-out infinite; }
+@keyframes adj-latido { 50% { opacity: .75; } }
+@media (prefers-reduced-motion: reduce) { .adj-acciones .boton.grabando { animation: none; } }
+.adj-transcribir { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-suave); }
+.adj-estado { margin: 0; font-size: 13px; color: var(--tinta-suave); }
+.adj-lista { display: flex; flex-wrap: wrap; gap: 8px; }
+.adj-mini { position: relative; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: var(--superficie); }
+.adj-mini img { width: 76px; height: 76px; object-fit: cover; display: block; }
+.adj-mini .cargando { width: 76px; height: 76px; display: block; background: var(--linea-suave); }
+.adj-mini-audio { padding: 4px 34px 4px 6px; }
+.adj-mini-audio audio { height: 34px; max-width: 220px; }
+.adj-mini small { color: var(--tinta-suave); white-space: nowrap; }
+.adj-quitar { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; cursor: pointer; }
+.adj-mini.quitado { opacity: .35; }
+.adj-mini.quitado .adj-quitar { background: var(--acento); }
+.form-nota .adj-guardados, .form-nota .acciones { grid-column: 1 / -1; }
+.form-nota .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.entrada .meta { align-items: center; }
+.entrada-editar { margin-left: auto; min-height: 28px; padding: 0 10px; }
+.adj-entrada { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.adj-entrada:empty { display: none; }
+.adj-foto { padding: 0; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: var(--linea-suave); width: 88px; height: 88px; cursor: zoom-in; }
+.adj-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.adj-audio { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.adj-audio audio { height: 36px; max-width: 100%; }
+.adj-visor { position: fixed; inset: 0; z-index: 4000; background: rgba(0,0,0,.88); display: flex; align-items: center; justify-content: center; padding: 12px; cursor: zoom-out; }
+.adj-visor img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+.adj-visor .boton { position: absolute; top: 12px; right: 12px; }
+.form .adj-transcribir, .adj-transcribir { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+.adj-transcribir input { width: auto; margin: 0; }
+.adj-audio { flex-wrap: nowrap; }
+.adj-audio .nota { white-space: nowrap; font-size: 12px; order: -1; }
+.adj-guardados .adj-mini-audio { padding: 0 34px 0 10px; min-height: 76px; }
