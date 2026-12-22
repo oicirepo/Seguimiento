@@ -36,6 +36,15 @@ export const borrarAdjuntoLocal = (clave) => idb("readwrite", (st) => st.delete(
 export const blobABase64 = (blob) => new Promise((ok, mal) => {
   const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = () => mal(fr.error); fr.readAsDataURL(blob);
 });
+// con la clave de reintento (sql/parte65); si la base todavía no la tiene, sin ella
+async function rpcClave(neon, fn, params) {
+  const r = await neon.rpc(fn, params);
+  if (r.error && /p_clave|could not find the function|schema cache/i.test(r.error.message || "") && "p_clave" in params) {
+    const { p_clave, ...sin } = params;
+    return neon.rpc(fn, sin);
+  }
+  return r;
+}
 const faltaParte64 = (e) => /cuaderno_agregar|adjunto|schema cache|could not find the function/i.test(e?.message || String(e || ""));
 
 function chequear({ data, error }, que) {
@@ -221,8 +230,10 @@ async function crearNeon() {
         return;
       }
       // con fotos o audio (sql/parte64): la entrada primero, para tener su número, y después cada archivo
-      const { data: nid, error } = await neon.rpc("cuaderno_agregar", { p_estructura: tipo === "estructura" ? id : null, p_obra: tipo === "obra" ? id : null,
-        p_fecha: resto.fecha, p_tipo: resto.tipo, p_texto: resto.texto, p_origen: origen || "obra" });
+      // la clave hace que un reintento (con mala señal) siga con la misma entrada en vez de crear otra
+      const { clave, ...campos } = resto;
+      const { data: nid, error } = await rpcClave(neon, "cuaderno_agregar", { p_estructura: tipo === "estructura" ? id : null, p_obra: tipo === "obra" ? id : null,
+        p_fecha: campos.fecha, p_tipo: campos.tipo, p_texto: campos.texto, p_origen: origen || "obra", p_clave: clave || null });
       if (error) throw new Error(faltaParte64(error) ? "Para guardar fotos y audios falta preparar la base (sql/parte64)." : `Guardar en el cuaderno: ${error.message}`);
       await this.agregarAdjuntos(nid, adjuntos);
       return nid;
@@ -232,8 +243,8 @@ async function crearNeon() {
       for (const a of adjuntos) {
         const blob = a.blob || await leerAdjuntoLocal(a.clave);
         if (!blob) continue;   // ya subido antes (un reintento)
-        const { error } = await neon.rpc("adjunto_agregar", { p_nota: notaId, p_tipo: a.tipo, p_mime: a.mime, p_datos: await blobABase64(blob),
-          p_ancho: a.ancho ?? null, p_alto: a.alto ?? null, p_duracion: a.duracion_s ?? null, p_transcripcion: a.transcripcion ?? null, p_orden: a.orden ?? 0 });
+        const { error } = await rpcClave(neon, "adjunto_agregar", { p_nota: notaId, p_tipo: a.tipo, p_mime: a.mime, p_datos: await blobABase64(blob),
+          p_ancho: a.ancho ?? null, p_alto: a.alto ?? null, p_duracion: a.duracion_s ?? null, p_transcripcion: a.transcripcion ?? null, p_orden: a.orden ?? 0, p_clave: a.clave || null });
         if (error) throw new Error(faltaParte64(error) ? "Para guardar fotos y audios falta preparar la base (sql/parte64)." : `Subir ${a.tipo === "audio" ? "el audio" : "una foto"}: ${error.message}`);
         if (a.clave) await borrarAdjuntoLocal(a.clave);
       }
@@ -920,8 +931,10 @@ function crearDemo() {
       recalcular(h.estructura_id ? "estructura" : "obra", h.estructura_id || h.obra_id);
     },
     async agregarNota(t, id, nota) {
-      const { adjuntos, ...resto } = nota, nid = cid++;
-      cuaderno.push({ id: nid, [clave(t)]: id, ...resto });
+      const { adjuntos, ...resto } = nota;
+      const ya = resto.clave && cuaderno.find((c) => c.clave === resto.clave);
+      const nid = ya ? ya.id : cid++;
+      if (!ya) cuaderno.push({ id: nid, [clave(t)]: id, ...resto });
       if (adjuntos?.length) await this.agregarAdjuntos(nid, adjuntos);
       return nid;
     },

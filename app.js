@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-02";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-03";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -3354,11 +3354,18 @@ function enlazarCuaderno(ficha, { tipo, o, notas, puede, origen = "obra", volver
       if (!texto && !adj.hay()) return aviso("Escribí algo, grabá una nota de voz o agregá una foto.", true);
       const b = fn.querySelector("[type=submit]"); b.disabled = true; b.textContent = adj.hay() ? "Subiendo…" : "Guardando…";
       try {
-        const adjuntos = adj.hay() ? await adj.preparar() : undefined;
-        await S.api.agregarNota(tipo, o.id, { fecha: fn.fecha.value, tipo: fn.tipo.value, texto, autor: S.perfil.nombre, ...(origen === "mantenimiento" ? { origen } : {}), ...(adjuntos ? { adjuntos } : {}) });
+        // una sola vez por entrada: si se corta y se vuelve a apretar, sigue con la misma entrada y las mismas fotos
+        if (adj.hay() && !fn._envio) fn._envio = { clave: `n${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, adjuntos: await adj.preparar() };
+        const env = fn._envio;
+        await S.api.agregarNota(tipo, o.id, { fecha: fn.fecha.value, tipo: fn.tipo.value, texto, autor: S.perfil.nombre, ...(origen === "mantenimiento" ? { origen } : {}),
+          ...(env ? { adjuntos: env.adjuntos, clave: env.clave } : {}) });
+        fn._envio = null;
         aviso(origen === "mantenimiento" ? "Entrada agregada al cuaderno de mantenimiento" : "Entrada agregada al cuaderno");
         await volver();
-      } catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = "Agregar al cuaderno"; }
+      } catch (e) {
+        aviso(fn._envio ? `${e.message} Volvé a apretar para seguir subiendo: no se repite la entrada.` : e.message, true, 9000);
+        b.disabled = false; b.textContent = fn._envio ? "Seguir subiendo" : "Agregar al cuaderno";
+      }
     };
   }
   ficha.querySelectorAll("[data-editar-nota]").forEach((bt) => {
@@ -3402,10 +3409,15 @@ function editarNota(el, n, tipo, o, volver = () => abrirFicha(tipo, o.id)) {
     try {
       await S.api.editarNota(n.id, { fecha: f.fecha.value, tipo: f.tipo.value, texto: f.texto.value.trim() });
       for (const id of quitar) await S.api.borrarAdjunto(id);
-      if (adj.hay()) { b.textContent = "Subiendo…"; await S.api.agregarAdjuntos(n.id, await adj.preparar()); }
+      if (adj.hay()) {
+        b.textContent = "Subiendo…";
+        if (!f._envio) f._envio = await adj.preparar();   // un reintento sigue con las mismas fotos (no se repiten)
+        await S.api.agregarAdjuntos(n.id, f._envio);
+        f._envio = null;
+      }
       aviso("Entrada cambiada");
       await volver();
-    } catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = "Guardar"; }
+    } catch (e) { aviso(f._envio ? `${e.message} Volvé a apretar Guardar para seguir subiendo.` : e.message, true, 9000); b.disabled = false; b.textContent = f._envio ? "Seguir subiendo" : "Guardar"; }
   };
 }
 
