@@ -255,6 +255,7 @@ async function crearNeon() {
       if (error) { if (faltaParte64(error)) return []; throw new Error(`Fotos y audios: ${error.message}`); }
       return data || [];
     },
+    async limpiezaSemanal() { const { data, error } = await neon.rpc("limpieza_semanal", {}); if (error) throw error; return data; },
     async adjuntoDatos(id) {
       const { data, error } = await neon.rpc("adjunto_datos", { p_id: id });
       if (error) throw new Error(`Foto o audio: ${error.message}`);
@@ -948,6 +949,7 @@ function crearDemo() {
       }
     },
     async adjuntos(ids) { await espera(); return adjDemo.filter((a) => ids.includes(a.nota_id)).map(({ b64, ...r }) => r); },
+    async limpiezaSemanal() { return null; },
     async adjuntoDatos(id) { await espera(); return adjDemo.find((a) => a.id === id)?.b64 || null; },
     async borrarAdjunto(id) { const i = adjDemo.findIndex((a) => a.id === id); if (i >= 0) adjDemo.splice(i, 1); },
     async editarNota(idNota, cambios) { await espera(); Object.assign(cuaderno.find((c) => c.id === idNota), cambios); },

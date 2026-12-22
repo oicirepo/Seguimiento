@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-03";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-04";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -839,6 +839,8 @@ async function entrarApp() {
   mostrarApp();
   aplicarCandados(normalizarCandados(leerJSON(CLAVE_CANDADOS)));
   cargarCandados().catch(() => {});
+  // la base borra una vez por semana las fotos y audios de entradas borradas hace más de 30 días (sql/parte66)
+  setTimeout(() => S.api.limpiezaSemanal?.().catch(() => {}), 15000);
   await cargar();
 }
 
@@ -987,10 +989,10 @@ function pintarFichaMant(o) {
     </div>
     <div class="ficha-bloque">
       <div class="bloque-titulo"><h2>Cuaderno de mantenimiento</h2>
-        ${notas?.length ? `<button type="button" class="lapiz" id="exportar-cuaderno" aria-label="Exportar este cuaderno a Word" title="Exportar este cuaderno a Word"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}</div>
-      ${puedeMant ? formNotaHtml("Qué se revisó, qué se hizo o qué falta") : ""}
+</div>
+      ${barraCuadernoHtml(puedeMant, notas)}
       ${notas == null ? `<p class="nota">Cargando el cuaderno…</p>` : notas.length ? notas.map((x) => entradaHtml(x, puedeMant)).join("")
-        : `<p class="nota">Todavía no hay entradas de mantenimiento.${puedeMant ? " Escribí la primera arriba." : ""}</p>`}
+        : `<p class="nota">Todavía no hay entradas de mantenimiento.${puedeMant ? " Agregá la primera con «Agregar al cuaderno»." : ""}</p>`}
     </div>
     <div class="ficha-bloque">
       <h2>Datos de la estructura</h2>
@@ -1072,7 +1074,7 @@ function pintarFichaMant(o) {
     };
   };
   // cuaderno de mantenimiento
-  enlazarCuaderno(ficha, { tipo: "estructura", o, notas, puede: puedeMant, origen: "mantenimiento", volver: () => abrirFichaMant(o.id) });
+  enlazarCuaderno(ficha, { tipo: "estructura", o, notas, puede: puedeMant, origen: "mantenimiento", volver: () => abrirFichaMant(o.id), placeholder: "Qué se revisó, qué se hizo o qué falta" });
   const xc = $("#exportar-cuaderno", ficha);
   if (xc) xc.onclick = () => exportarCuadernos(xc, { estructura: new Set([o.id]) }, o, "mantenimiento");
   $("#ver-en-obra", ficha).onclick = () => { const id = o.id; cambiarModo("obra"); abrirFicha("estructura", id); };
@@ -3122,10 +3124,10 @@ function pintarFicha(tipo, o, hitos, notas) {
 
     <div class="ficha-bloque">
       <div class="bloque-titulo"><h2>Cuaderno de obra</h2>
-        ${notas?.length ? `<button type="button" class="lapiz" id="exportar-cuaderno" aria-label="Exportar este cuaderno a Word" title="Exportar este cuaderno a Word"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}</div>
-      ${editor() ? formNotaHtml("Qué pasó, qué se resolvió o qué falta") : ""}
+</div>
+      ${barraCuadernoHtml(editor(), notas)}
       ${notas == null ? `<p class="nota">Sin conexión: el cuaderno se ve cuando vuelva la señal.</p>` : notas.length ? notas.map((n) => entradaHtml(n, editor())).join("")
-        : `<p class="nota">Todavía no hay entradas. ${editor() ? "Escribí la primera arriba." : ""}</p>`}
+        : `<p class="nota">Todavía no hay entradas. ${editor() ? "Agregá la primera con «Agregar al cuaderno»." : ""}</p>`}
     </div>
 
     <div class="ficha-bloque">
@@ -3141,7 +3143,7 @@ function pintarFicha(tipo, o, hitos, notas) {
   enlazarCerrar(ficha, cerrarFicha);
   enlazarBorrar(ficha, tipo, o);
   ficha.querySelectorAll(".hito").forEach((row) => enlazarHito(row, tipo, o.id));
-  enlazarCuaderno(ficha, { tipo, o, notas, puede: editor(), volver: () => abrirFicha(tipo, o.id) });
+  enlazarCuaderno(ficha, { tipo, o, notas, puede: editor(), volver: () => abrirFicha(tipo, o.id), placeholder: "Qué pasó, qué se resolvió o qué falta" });
   const xc = $("#exportar-cuaderno", ficha);
   if (xc) xc.onclick = () => exportarCuadernos(xc, { [tipo]: new Set([o.id]) }, o);
   const fp = $("#fin-previsto", ficha);
@@ -3336,88 +3338,114 @@ async function pintarAdjuntos(cont, notas) {
 // entradas del cuaderno con su botón Editar (adentro: Guardar, Eliminar y Cancelar)
 const entradaHtml = (n, puede) => `<div class="entrada" data-nota="${n.id}"><div class="meta"><b>${fecha(String(n.fecha).slice(0, 10))}</b><span>${esc(n.tipo[0] + n.tipo.slice(1).toLowerCase())}</span><span>${esc(n.autor || "")}</span>${n.pendiente ? `<span class="sin-subir">sin subir</span>` : ""}
   ${puede && !n.pendiente ? `<button type="button" class="boton boton-chico entrada-editar" data-editar-nota="${n.id}">Editar</button>` : ""}</div>${n.texto ? `<p>${esc(n.texto)}</p>` : ""}<div class="adj-entrada" data-adj-nota="${n.id}"></div></div>`;
-const formNotaHtml = (placeholder) => `<form class="form form-nota" id="form-nota">
-  <label>Fecha<input type="date" name="fecha" value="${hoy()}" required></label>
-  <label>Tipo<select name="tipo">${TIPOS_NOTA.map((t) => `<option value="${t}">${t[0] + t.slice(1).toLowerCase()}</option>`).join("")}</select></label>
-  <textarea name="texto" placeholder="${placeholder}" aria-label="Texto de la entrada"></textarea>
-  ${adjuntosFormHtml()}
-  <button class="boton boton-primario" type="submit">Agregar al cuaderno</button>
-</form>`;
-function enlazarCuaderno(ficha, { tipo, o, notas, puede, origen = "obra", volver }) {
-  const fn = $("#form-nota", ficha);
-  if (fn) {
-    const adj = enlazarAdjuntosForm(fn);
-    fn.onsubmit = async (ev) => {
-      ev.preventDefault();
-      if (adj.grabando()) return aviso("Primero detené la grabación.", true);
-      const texto = fn.texto.value.trim();
-      if (!texto && !adj.hay()) return aviso("Escribí algo, grabá una nota de voz o agregá una foto.", true);
-      const b = fn.querySelector("[type=submit]"); b.disabled = true; b.textContent = adj.hay() ? "Subiendo…" : "Guardando…";
-      try {
-        // una sola vez por entrada: si se corta y se vuelve a apretar, sigue con la misma entrada y las mismas fotos
-        if (adj.hay() && !fn._envio) fn._envio = { clave: `n${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, adjuntos: await adj.preparar() };
-        const env = fn._envio;
-        await S.api.agregarNota(tipo, o.id, { fecha: fn.fecha.value, tipo: fn.tipo.value, texto, autor: S.perfil.nombre, ...(origen === "mantenimiento" ? { origen } : {}),
-          ...(env ? { adjuntos: env.adjuntos, clave: env.clave } : {}) });
-        fn._envio = null;
-        aviso(origen === "mantenimiento" ? "Entrada agregada al cuaderno de mantenimiento" : "Entrada agregada al cuaderno");
-        await volver();
-      } catch (e) {
-        aviso(fn._envio ? `${e.message} Volvé a apretar para seguir subiendo: no se repite la entrada.` : e.message, true, 9000);
-        b.disabled = false; b.textContent = fn._envio ? "Seguir subiendo" : "Agregar al cuaderno";
-      }
-    };
-  }
+// barra del cuaderno: solo «Agregar al cuaderno» y, si hay entradas, «Descargar»; escribir se hace en una ventana
+const barraCuadernoHtml = (puede, notas) => (puede || notas?.length) ? `<div class="cuaderno-barra">
+  ${puede ? `<button type="button" class="boton boton-primario" data-nueva-nota>Agregar al cuaderno</button>` : ""}
+  ${notas?.length ? `<button type="button" class="boton" id="exportar-cuaderno" title="Descargar este cuaderno en Word"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Descargar</button>` : ""}
+</div>` : "";
+function enlazarCuaderno(ficha, { tipo, o, notas, puede, origen = "obra", volver, placeholder = "" }) {
+  const nb = ficha.querySelector("[data-nueva-nota]");
+  if (nb) nb.onclick = () => ventanaNota({ tipo, o, origen, volver, placeholder });
   ficha.querySelectorAll("[data-editar-nota]").forEach((bt) => {
     const n = (notas || []).find((x) => String(x.id) === bt.dataset.editarNota);
-    if (n) bt.onclick = () => editarNota(bt.closest(".entrada"), n, tipo, o, volver);
+    if (n) bt.onclick = () => ventanaNota({ tipo, o, origen, volver, n });
   });
   pintarAdjuntos(ficha, notas);
 }
-function editarNota(el, n, tipo, o, volver = () => abrirFicha(tipo, o.id)) {
-  el.innerHTML = `<form class="form form-nota">
-    <label>Fecha<input type="date" name="fecha" value="${esc(String(n.fecha).slice(0, 10))}" required></label>
-    <label>Tipo<select name="tipo">${TIPOS_NOTA.map((t) => `<option value="${t}" ${n.tipo === t ? "selected" : ""}>${t[0] + t.slice(1).toLowerCase()}</option>`).join("")}</select></label>
-    <textarea name="texto" aria-label="Texto de la entrada">${esc(n.texto)}</textarea>
-    <div class="adj-guardados"></div>
-    ${adjuntosFormHtml()}
-    <div class="acciones"><button class="boton boton-primario" type="submit">Guardar</button><button class="boton boton-peligro" type="button" data-eliminar>Eliminar</button><button class="boton" type="button" data-cancelar>Cancelar</button></div>
+// compatibilidad: abrir una entrada para editar desde otro lado
+const editarNota = (el, n, tipo, o, volver = () => abrirFicha(tipo, o.id)) => ventanaNota({ tipo, o, origen: n.origen || "obra", volver, n });
+
+// Ventana para escribir o editar una entrada. Arriba solo el código y el nombre de la obra; abajo Guardar,
+// Eliminar (si la entrada ya existe) y Cancelar. En el celular ocupa toda la pantalla.
+function ventanaNota({ tipo, o, origen = "obra", volver, n = null, placeholder = "" }) {
+  document.querySelector(".cn-modal")?.remove();
+  const nueva = !n, mant = origen === "mantenimiento";
+  const caja = document.createElement("div");
+  caja.className = "cn-modal";
+  caja.innerHTML = `<form class="cn-dialogo form-nota" role="dialog" aria-modal="true" aria-labelledby="cn-titulo">
+    <div class="cn-cabeza"><h3 id="cn-titulo">${esc(o.codigo || "")}${o.nombre ? ` <span>${esc(o.nombre)}</span>` : ""}</h3>
+      <small>${mant ? "Cuaderno de mantenimiento" : "Cuaderno de obra"}${nueva ? "" : " · editar entrada"}</small></div>
+    <div class="cn-cuerpo">
+      <div class="cn-fila">
+        <label>Fecha<input type="date" name="fecha" value="${nueva ? hoy() : esc(String(n.fecha).slice(0, 10))}" required></label>
+        <label>Tipo<select name="tipo">${TIPOS_NOTA.map((t) => `<option value="${t}" ${!nueva && n.tipo === t ? "selected" : ""}>${t[0] + t.slice(1).toLowerCase()}</option>`).join("")}</select></label>
+      </div>
+      <textarea name="texto" placeholder="${esc(placeholder)}" aria-label="Texto de la entrada">${nueva ? "" : esc(n.texto || "")}</textarea>
+      ${nueva ? "" : `<div class="adj-guardados"></div>`}
+      ${adjuntosFormHtml()}
+    </div>
+    <div class="acciones cn-pie"><button class="boton boton-primario" type="submit">Guardar</button>
+      ${nueva ? "" : `<button class="boton boton-peligro" type="button" data-eliminar>Eliminar</button>`}
+      <button class="boton" type="button" data-cancelar>Cancelar</button></div>
   </form>`;
-  const f = el.querySelector("form"), adj = enlazarAdjuntosForm(f), quitar = new Set();
-  // fotos y audios ya guardados: se pueden quitar
-  const guard = f.querySelector(".adj-guardados");
-  S.api.adjuntos([n.id]).then((lista) => {
-    if (!lista.length || !guard.isConnected) return;
-    guard.innerHTML = `<div class="adj-lista">${lista.map((a) => `<span class="adj-mini${a.tipo === "audio" ? " adj-mini-audio" : ""}" data-adj="${a.id}">${a.tipo === "foto" ? '<span class="cargando"></span>' : `<small>Nota de voz · ${minSeg(a.duracion_s)}</small>`}<button type="button" class="adj-quitar" aria-label="Quitar">✕</button></span>`).join("")}</div>`;
-    for (const a of lista) {
-      const nodo = guard.querySelector(`[data-adj="${a.id}"]`);
-      if (a.tipo === "foto") urlAdjunto(a).then((u) => { if (u) nodo.querySelector(".cargando").outerHTML = `<img src="${u}" alt="Foto">`; }).catch(() => {});
-      nodo.querySelector(".adj-quitar").onclick = () => { const q = quitar.has(a.id); q ? quitar.delete(a.id) : quitar.add(a.id); nodo.classList.toggle("quitado", !q); };
-    }
-  }).catch(() => {});
-  f.texto.focus();
-  f.querySelector("[data-cancelar]").onclick = volver;
-  f.querySelector("[data-eliminar]").onclick = async () => {
-    if (!confirm(`¿Eliminar la entrada del ${fecha(String(n.fecha).slice(0, 10))}?\n«${String(n.texto || "").slice(0, 120)}»`)) return;
-    try { await S.api.borrarNota(n.id); aviso("Entrada eliminada (se puede deshacer en el historial)"); await volver(); }
-    catch (e) { aviso(e.message, true); }
+  document.body.appendChild(caja);
+  document.body.classList.add("cn-abierta");
+  const f = caja.querySelector("form"), adj = enlazarAdjuntosForm(f), quitar = new Set();
+  const textoInicial = f.texto.value;
+  const cerrar = () => { caja.remove(); document.body.classList.remove("cn-abierta"); };
+  const cancelar = () => {
+    if (adj.grabando()) return aviso("Primero detené la grabación.", true);
+    const cambio = f.texto.value !== textoInicial || adj.hay() || quitar.size;
+    if (cambio && !confirm("¿Descartar lo que escribiste?")) return;
+    cerrar();
   };
+  f.querySelector("[data-cancelar]").onclick = cancelar;
+  caja.addEventListener("click", (ev) => { if (ev.target === caja) cancelar(); });
+  caja.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); cancelar(); } });
+  setTimeout(() => { f.texto.focus(); if (!nueva) f.texto.setSelectionRange(f.texto.value.length, f.texto.value.length); }, 50);
+
+  if (!nueva) {
+    // fotos y audios ya guardados: se pueden quitar
+    const guard = f.querySelector(".adj-guardados");
+    S.api.adjuntos([n.id]).then((lista) => {
+      if (!lista.length || !guard.isConnected) return;
+      guard.innerHTML = `<div class="adj-lista">${lista.map((a) => `<span class="adj-mini${a.tipo === "audio" ? " adj-mini-audio" : ""}" data-adj="${a.id}">${a.tipo === "foto" ? '<span class="cargando"></span>' : `<small>Nota de voz · ${minSeg(a.duracion_s)}</small>`}<button type="button" class="adj-quitar" aria-label="Quitar">✕</button></span>`).join("")}</div>`;
+      for (const a of lista) {
+        const nodo = guard.querySelector(`[data-adj="${a.id}"]`);
+        if (a.tipo === "foto") urlAdjunto(a).then((u) => { if (u) nodo.querySelector(".cargando").outerHTML = `<img src="${u}" alt="Foto">`; }).catch(() => {});
+        nodo.querySelector(".adj-quitar").onclick = () => { const q = quitar.has(a.id); q ? quitar.delete(a.id) : quitar.add(a.id); nodo.classList.toggle("quitado", !q); };
+      }
+    }).catch(() => {});
+    f.querySelector("[data-eliminar]").onclick = async () => {
+      if (!confirm(`¿Eliminar la entrada del ${fecha(String(n.fecha).slice(0, 10))}?\n«${String(n.texto || "").slice(0, 120)}»`)) return;
+      try { await S.api.borrarNota(n.id); cerrar(); aviso("Entrada eliminada (se puede deshacer en el historial)"); await volver(); }
+      catch (e) { aviso(e.message, true); }
+    };
+  }
+
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     if (adj.grabando()) return aviso("Primero detené la grabación.", true);
-    const b = f.querySelector("[type=submit]"); b.disabled = true;
+    const texto = f.texto.value.trim();
+    if (nueva && !texto && !adj.hay()) return aviso("Escribí algo, grabá una nota de voz o agregá una foto.", true);
+    const b = f.querySelector("[type=submit]"); b.disabled = true; b.textContent = adj.hay() ? "Subiendo…" : "Guardando…";
     try {
-      await S.api.editarNota(n.id, { fecha: f.fecha.value, tipo: f.tipo.value, texto: f.texto.value.trim() });
-      for (const id of quitar) await S.api.borrarAdjunto(id);
-      if (adj.hay()) {
-        b.textContent = "Subiendo…";
-        if (!f._envio) f._envio = await adj.preparar();   // un reintento sigue con las mismas fotos (no se repiten)
-        await S.api.agregarAdjuntos(n.id, f._envio);
+      if (nueva) {
+        // una sola vez por entrada: si se corta y se vuelve a apretar, sigue con la misma entrada y las mismas fotos
+        if (adj.hay() && !f._envio) f._envio = { clave: `n${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, adjuntos: await adj.preparar() };
+        const env = f._envio;
+        await S.api.agregarNota(tipo, o.id, { fecha: f.fecha.value, tipo: f.tipo.value, texto, autor: S.perfil.nombre, ...(mant ? { origen } : {}),
+          ...(env ? { adjuntos: env.adjuntos, clave: env.clave } : {}) });
         f._envio = null;
+        cerrar();
+        aviso(mant ? "Entrada agregada al cuaderno de mantenimiento" : "Entrada agregada al cuaderno");
+      } else {
+        await S.api.editarNota(n.id, { fecha: f.fecha.value, tipo: f.tipo.value, texto });
+        for (const id of quitar) await S.api.borrarAdjunto(id);
+        quitar.clear();
+        if (adj.hay()) {
+          if (!f._envio) f._envio = await adj.preparar();   // un reintento sigue con las mismas fotos (no se repiten)
+          await S.api.agregarAdjuntos(n.id, f._envio);
+          f._envio = null;
+        }
+        cerrar();
+        aviso("Entrada guardada");
       }
-      aviso("Entrada cambiada");
       await volver();
-    } catch (e) { aviso(f._envio ? `${e.message} Volvé a apretar Guardar para seguir subiendo.` : e.message, true, 9000); b.disabled = false; b.textContent = f._envio ? "Seguir subiendo" : "Guardar"; }
+    } catch (e) {
+      aviso(f._envio ? `${e.message} Volvé a apretar «Seguir subiendo»: no se repite la entrada.` : e.message, true, 9000);
+      b.disabled = false; b.textContent = f._envio ? "Seguir subiendo" : "Guardar";
+    }
   };
 }
 
