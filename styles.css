@@ -1073,7 +1073,6 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .adj-acciones .boton.grabando { background: var(--error); border-color: var(--error); color: #fff; animation: adj-latido 1.2s ease-in-out infinite; }
 @keyframes adj-latido { 50% { opacity: .75; } }
 @media (prefers-reduced-motion: reduce) { .adj-acciones .boton.grabando { animation: none; } }
-.adj-transcribir { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-suave); }
 .adj-estado { margin: 0; font-size: 13px; color: var(--tinta-suave); }
 .adj-lista { display: flex; flex-wrap: wrap; gap: 8px; }
 .adj-mini { position: relative; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: var(--superficie); }
@@ -1098,8 +1097,6 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .adj-visor { position: fixed; inset: 0; z-index: 4000; background: rgba(0,0,0,.88); display: flex; align-items: center; justify-content: center; padding: 12px; cursor: zoom-out; }
 .adj-visor img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
 .adj-visor .boton { position: absolute; top: 12px; right: 12px; }
-.form .adj-transcribir, .adj-transcribir { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
-.adj-transcribir input { width: auto; margin: 0; }
 .adj-audio { flex-wrap: nowrap; }
 .adj-audio .nota { white-space: nowrap; font-size: 12px; order: -1; }
 .adj-guardados .adj-mini-audio { padding: 0 34px 0 10px; min-height: 76px; }

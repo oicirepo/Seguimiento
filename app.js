@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-01";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-02";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -3202,12 +3202,10 @@ function finPrevistoHtml(o, tipo, h) {
 const TIPOS_NOTA = ["NOTA", "VISITA", "PROBLEMA", "PEDIDO", "ACTA"];
 // ------------------------------------------------------------ cuaderno: notas de voz y fotos
 // Fotos: se achican en el dispositivo como en WhatsApp (lado mayor 1600 px, JPEG ~70 %) antes de subir.
-// Notas de voz: se graba con el micrófono (Opus en Chrome/Android, AAC en iPhone, ~24 kbit/s) y, donde el navegador
-// lo permite (Chrome, Edge, Safari), se transcribe mientras se habla; el texto va a la entrada y se puede corregir.
+// Notas de voz: se graba con el micrófono (Opus en Chrome/Android, AAC en iPhone, ~24 kbit/s); sin transcripción.
 // Hasta subirlos quedan guardados en el dispositivo (sirve sin señal).
 const ICONO_MIC = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const ICONO_FOTO = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
-const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 const minSeg = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round(s || 0) % 60).padStart(2, "0")}`;
 
 async function comprimirFoto(file, lado = 1600, calidad = 0.7) {
@@ -3228,7 +3226,6 @@ const adjuntosFormHtml = () => `<div class="adj-form">
   <div class="adj-acciones">
     <button type="button" class="boton boton-chico" data-grabar>${ICONO_MIC}<span>Nota de voz</span></button>
     <label class="boton boton-chico">${ICONO_FOTO}<span>Fotos</span><input type="file" accept="image/*" multiple hidden data-fotos></label>
-    ${Reconocedor ? `<label class="adj-transcribir"><input type="checkbox" data-transcribir checked> Transcribir</label>` : ""}
   </div>
   <p class="adj-estado" hidden></p>
   <div class="adj-lista"></div></div>`;
@@ -3254,7 +3251,7 @@ function enlazarAdjuntosForm(form) {
     }
     decir(""); pintarLista();
   };
-  const parar = () => { const g = st.grabando; if (!g) return; g.fin = true; try { g.rec?.stop(); } catch (e) { /* nada */ } g.mr.state !== "inactive" && g.mr.stop(); };
+  const parar = () => { const g = st.grabando; if (!g) return; g.mr.state !== "inactive" && g.mr.stop(); };
   bGrab.onclick = async () => {
     if (st.grabando) return parar();
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return aviso("Este navegador no puede grabar audio.", true);
@@ -3263,15 +3260,15 @@ function enlazarAdjuntosForm(form) {
     catch (e) { return aviso("No hay permiso para usar el micrófono. Habilitalo en el navegador y probá de nuevo.", true); }
     const mime = tipoAudio(), partes = [], t0 = Date.now();
     const mr = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 24000 });
-    const g = st.grabando = { mr, t0, texto: "", parcial: "" };
+    const g = st.grabando = { mr, t0 };
     mr.ondataavailable = (e) => e.data.size && partes.push(e.data);
     mr.onstop = () => {
       stream.getTracks().forEach((t) => t.stop()); clearInterval(g.reloj);
       const blob = new Blob(partes, { type: (mr.mimeType || mime || "audio/webm").split(";")[0] });
       st.grabando = null;
       bGrab.classList.remove("grabando"); bGrab.querySelector("span").textContent = "Nota de voz";
-      if (blob.size) st.items.push({ tipo: "audio", mime: blob.type, blob, url: URL.createObjectURL(blob), duracion_s: Math.round((Date.now() - t0) / 100) / 10, transcripcion: g.texto.trim() || null });
-      decir(g.rec && !g.texto.trim() ? "No salió texto de la grabación: quedó el audio. Podés escribir la entrada a mano." : "");
+      if (blob.size) st.items.push({ tipo: "audio", mime: blob.type, blob, url: URL.createObjectURL(blob), duracion_s: Math.round((Date.now() - t0) / 100) / 10 });
+      decir("");
       pintarLista();
     };
     mr.start(1000);
@@ -3279,24 +3276,6 @@ function enlazarAdjuntosForm(form) {
     bGrab.classList.add("grabando");
     const tick = () => { bGrab.querySelector("span").textContent = `Detener ${minSeg((Date.now() - t0) / 1000)}`; };
     tick(); g.reloj = setInterval(tick, 500);
-    // transcripción mientras se habla: el texto se suma a la entrada (se puede corregir)
-    if (Reconocedor && form.querySelector("[data-transcribir]")?.checked) {
-      const rec = g.rec = new Reconocedor();
-      rec.lang = "es-UY"; rec.continuous = true; rec.interimResults = true;
-      const ta = form.querySelector("textarea");
-      rec.onresult = (e) => {
-        let parcial = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const r = e.results[i];
-          if (r.isFinal) { const t = r[0].transcript.trim(); g.texto += (g.texto ? " " : "") + t; ta.value = (ta.value.trim() ? ta.value.trim() + " " : "") + t; }
-          else parcial += r[0].transcript;
-        }
-        decir(parcial ? `<i>${esc(parcial)}</i>` : "");
-      };
-      rec.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { g.rec = null; decir("Este navegador no deja transcribir: se graba solo el audio."); } };
-      rec.onend = () => { if (!g.fin && g.rec) try { rec.start(); } catch (e) { /* nada */ } };   // se corta con los silencios
-      try { rec.start(); } catch (e) { g.rec = null; }
-    }
   };
   return {
     hay: () => st.items.length > 0,
@@ -8520,12 +8499,13 @@ async function exportarCuadernos(boton, cuales = null, uno = null, origen = "obr
           cuerpo.push(`<w:p><w:pPr><w:pStyle w:val="Meta"/></w:pPr>${corrida(`${fecha(n.fecha)} · ${n.tipo[0] + n.tipo.slice(1).toLowerCase()}${n.autor ? ` · ${n.autor}` : ""}`, "<w:rPr><w:b/></w:rPr>")}</w:p>`);
           if (n.texto) cuerpo.push(par(n.texto));
           // notas de voz: un enlace al archivo, que queda en la carpeta «audios» al lado del Word
+          // cada audio lleva un número: «Audio 03» en el Word es audios/Audio 03.webm en el .zip
           for (const a of adjDe(n.id).filter((y) => y.tipo === "audio")) {
-            const nombre = `audios/${String(o.codigo).replace(/[^\w-]+/g, "")}-${String(n.fecha).slice(0, 10)}-${a.id}.${extAudio(a.mime)}`;
+            const num = String(audios.length + 1).padStart(2, "0"), nombre = `audios/Audio ${num}.${extAudio(a.mime)}`;
             audios.push([nombre, binarios.get(a.id)]);
             const rid = `rIdH${rels.length + 1}`;
-            rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${x(nombre)}" TargetMode="External"/>`);
-            cuerpo.push(`<w:p><w:hyperlink r:id="${rid}"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">▶ Escuchar la nota de voz (${minSeg(a.duracion_s)}) — ${x(nombre)}</w:t></w:r></w:hyperlink></w:p>`);
+            rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${x(nombre.replace(/ /g, "%20"))}" TargetMode="External"/>`);
+            cuerpo.push(`<w:p><w:pPr><w:spacing w:before="40" w:after="80"/></w:pPr><w:hyperlink r:id="${rid}"><w:r><w:rPr><w:rFonts w:ascii="Segoe UI Emoji" w:hAnsi="Segoe UI Emoji"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">🔊 </w:t></w:r><w:r><w:rPr><w:b/><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">Audio ${num}</w:t></w:r><w:r><w:rPr><w:color w:val="666666"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">  (${minSeg(a.duracion_s)})</w:t></w:r></w:hyperlink></w:p>`);
           }
           // fotos debajo del texto, a 8 cm de ancho (dos por renglón)
           const fotos = adjDe(n.id).filter((y) => y.tipo === "foto");
@@ -8575,7 +8555,7 @@ async function exportarCuadernos(boton, cuales = null, uno = null, origen = "obr
       const z2 = XLSX.CFB.utils.cfb_new();
       XLSX.CFB.utils.cfb_add(z2, `${base}/${base}.docx`, new Uint8Array(bytes));
       for (const [ruta, u8] of audios) XLSX.CFB.utils.cfb_add(z2, `${base}/${ruta}`, u8);
-      XLSX.CFB.utils.cfb_add(z2, `${base}/LEEME.txt`, new TextEncoder().encode("Descomprimí esta carpeta y abrí el documento desde acá: los enlaces «Escuchar la nota de voz» abren los audios de la carpeta «audios».\r\n"));
+      XLSX.CFB.utils.cfb_add(z2, `${base}/LEEME.txt`, new TextEncoder().encode("Los audios están en la carpeta «audios», numerados como en el documento (Audio 01, Audio 02…).\r\nSi descomprimís esta carpeta y abrís el documento desde acá, tocando cada audio en el documento se abre su archivo.\r\n"));
       blob = new Blob([XLSX.CFB.write(z2, { fileType: "zip", type: "array" })], { type: "application/zip" }); nombreArch = base + ".zip";
     }
     const url = URL.createObjectURL(blob);
