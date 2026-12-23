@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-22-04";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-23-01";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -3305,10 +3305,46 @@ async function urlAdjunto(a) {
   S.adjUrl.set(a.id, url);
   return url;
 }
-function verFoto(url) {
-  const d = Object.assign(document.createElement("div"), { className: "adj-visor", innerHTML: `<img src="${url}" alt="Foto"><button type="button" class="boton boton-chico" aria-label="Cerrar">✕</button>` });
-  d.onclick = () => d.remove();
-  document.addEventListener("keydown", function esc_(e) { if (e.key === "Escape") { d.remove(); document.removeEventListener("keydown", esc_); } });
+// visor de fotos: en el celular se pasa a la siguiente arrastrando para el costado; en la computadora,
+// con las flechas de los costados o las del teclado. Recorre las fotos de la misma entrada.
+function verFoto(urls, desde = 0) {
+  if (typeof urls === "string") urls = [urls];
+  let i = desde;
+  const varias = urls.length > 1;
+  const d = Object.assign(document.createElement("div"), { className: "adj-visor", innerHTML: `<img src="${urls[i]}" alt="Foto" draggable="false">
+    <button type="button" class="boton boton-chico visor-cerrar" aria-label="Cerrar">✕</button>
+    ${varias ? `<button type="button" class="visor-flecha visor-ant" aria-label="Foto anterior">‹</button><button type="button" class="visor-flecha visor-sig" aria-label="Foto siguiente">›</button><span class="visor-cuenta"></span>` : ""}` });
+  const img = d.querySelector("img"), cuenta = d.querySelector(".visor-cuenta");
+  const mostrarN = () => { img.src = urls[i]; if (cuenta) cuenta.textContent = `${i + 1} / ${urls.length}`; img.style.transform = ""; };
+  const ir = (paso) => { if (!varias) return; i = (i + paso + urls.length) % urls.length; mostrarN(); };
+  const cerrar = () => { d.remove(); document.removeEventListener("keydown", teclas); };
+  const teclas = (e) => {
+    if (e.key === "Escape") cerrar();
+    else if (e.key === "ArrowRight") ir(1);
+    else if (e.key === "ArrowLeft") ir(-1);
+  };
+  document.addEventListener("keydown", teclas);
+  d.querySelector(".visor-cerrar").onclick = cerrar;
+  if (varias) { d.querySelector(".visor-ant").onclick = (e) => { e.stopPropagation(); ir(-1); }; d.querySelector(".visor-sig").onclick = (e) => { e.stopPropagation(); ir(1); }; }
+  // arrastrar: la foto acompaña el dedo y, pasado un tramo, cambia
+  let x0 = null, y0 = 0, movido = false;
+  d.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; x0 = e.clientX; y0 = e.clientY; movido = false; });
+  d.addEventListener("pointermove", (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0;
+    if (Math.abs(dx) > 8) movido = true;
+    if (varias && movido) { img.style.transition = "none"; img.style.transform = `translateX(${dx}px)`; }
+  });
+  const soltar = (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; img.style.transition = "";
+    if (varias && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) ir(dx < 0 ? 1 : -1);
+    else if (!movido && e.target === d) cerrar();   // un toque en el fondo cierra
+    else img.style.transform = "";
+  };
+  d.addEventListener("pointerup", soltar);
+  d.addEventListener("pointercancel", () => { x0 = null; img.style.transform = ""; });
+  mostrarN();
   document.body.append(d);
 }
 async function pintarAdjuntos(cont, notas) {
@@ -3328,7 +3364,10 @@ async function pintarAdjuntos(cont, notas) {
       try {
         const url = await urlAdjunto(a);
         if (!url || !nodo.isConnected) return;
-        if (a.tipo === "foto") { nodo.innerHTML = `<img src="${url}" alt="Foto" loading="lazy">`; nodo.onclick = () => verFoto(url); }
+        if (a.tipo === "foto") { nodo.innerHTML = `<img src="${url}" alt="Foto" loading="lazy">`; nodo.onclick = () => {
+          const imgs = [...el.querySelectorAll(".adj-foto img")];
+          verFoto(imgs.map((x) => x.src), Math.max(0, imgs.findIndex((x) => x.closest(".adj-foto") === nodo)));
+        }; }
         else nodo.insertAdjacentHTML("beforeend", `<audio controls preload="metadata" src="${url}"></audio>`);
       } catch (e) { nodo.innerHTML = `<span class="nota">No se pudo cargar</span>`; }
     });
@@ -8547,20 +8586,30 @@ async function exportarCuadernos(boton, cuales = null, uno = null, origen = "obr
             rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${x(nombre.replace(/ /g, "%20"))}" TargetMode="External"/>`);
             cuerpo.push(`<w:p><w:pPr><w:spacing w:before="40" w:after="80"/></w:pPr><w:hyperlink r:id="${rid}"><w:r><w:rPr><w:rFonts w:ascii="Segoe UI Emoji" w:hAnsi="Segoe UI Emoji"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">🔊 </w:t></w:r><w:r><w:rPr><w:b/><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">Audio ${num}</w:t></w:r><w:r><w:rPr><w:color w:val="666666"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">  (${minSeg(a.duracion_s)})</w:t></w:r></w:hyperlink></w:p>`);
           }
-          // fotos debajo del texto, a 8 cm de ancho (dos por renglón)
+          // fotos debajo del texto, de a dos por renglón: las dos con la misma altura y, juntas, el ancho de la hoja
+          // (dos horizontales quedan más bajas y anchas; dos verticales, a 9 cm de alto). Va en una tabla sin
+          // bordes para que Word no pase la segunda al renglón de abajo.
           const fotos = adjDe(n.id).filter((y) => y.tipo === "foto");
-          if (fotos.length) {
-            const runs = fotos.map((a) => {
-              medias.push([`media/foto${a.id}.jpg`, binarios.get(a.id)]);
-              const rid = `rIdF${a.id}`, num = medias.length + 100;
-              rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/foto${a.id}.jpg"/>`);
-              const r = (a.alto && a.ancho) ? a.alto / a.ancho : 0.75, cm = 360000;
-              let w = 8 * cm, h = w * r;
-              if (h > 9 * cm) { h = 9 * cm; w = h / r; }
-              w = Math.round(w); h = Math.round(h);
-              return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${num}" name="Foto ${num}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${num}" name="foto${a.id}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
-            });
-            cuerpo.push(`<w:p><w:pPr><w:spacing w:before="60" w:after="160"/></w:pPr>${runs.join('<w:r><w:t xml:space="preserve">  </w:t></w:r>')}</w:p>`);
+          const CM = 360000, TW = 567, ANCHO = 16.4, HUECO = 0.4, ALTO_MAX = 9;
+          const dibujo = (a, wcm, hcm) => {
+            medias.push([`media/foto${a.id}.jpg`, binarios.get(a.id)]);
+            const rid = `rIdF${a.id}`, num = medias.length + 100, w = Math.round(wcm * CM), h = Math.round(hcm * CM);
+            rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/foto${a.id}.jpg"/>`);
+            return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${num}" name="Foto ${num}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${num}" name="foto${a.id}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+          };
+          const prop = (a) => (a.alto && a.ancho) ? a.ancho / a.alto : 4 / 3;   // ancho / alto
+          const celda = (wcm, contenido = "") => `<w:tc><w:tcPr><w:tcW w:w="${Math.round(wcm * TW)}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>${contenido}</w:p></w:tc>`;
+          const sinBordes = `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((b) => `<w:${b} w:val="nil"/>`).join("")}</w:tblBorders>`;
+          for (let k = 0; k < fotos.length; k += 2) {
+            const par2 = fotos.slice(k, k + 2), props = par2.map(prop);
+            // misma altura para las dos, y entre las dos el ancho de la hoja
+            const alto = Math.min(ALTO_MAX, par2.length === 2 ? (ANCHO - HUECO) / (props[0] + props[1]) : (ANCHO - HUECO) / 2 / props[0]);
+            const anchos = props.map((r) => alto * r);
+            const cols = par2.length === 2 ? [anchos[0], HUECO, anchos[1]] : [anchos[0]];
+            const celdas = par2.length === 2 ? [celda(anchos[0], dibujo(par2[0], anchos[0], alto)), celda(HUECO), celda(anchos[1], dibujo(par2[1], anchos[1], alto))]
+              : [celda(anchos[0], dibujo(par2[0], anchos[0], alto))];
+            cuerpo.push(`<w:tbl><w:tblPr><w:jc w:val="center"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/>${sinBordes}<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${cols.map((c) => `<w:gridCol w:w="${Math.round(c * TW)}"/>`).join("")}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${celdas.join("")}</w:tr></w:tbl>`);
+            cuerpo.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${k + 2 < fotos.length ? 160 : 240}" w:lineRule="exact"/></w:pPr></w:p>`);   // separación entre renglones de fotos
           }
         }
       }
