@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-23-01";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-01";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -145,16 +145,174 @@ const ETQ_DIAS = (tipo) => (tipo === "estructura" ? "Días x pliego" : "Días");
 const fecha = (iso) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString("es-UY", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
+// ------------------------------------------------------------ mensajes y confirmaciones (guía visual única)
+// Ningún error técnico en inglés llega a la pantalla: se traduce a qué pasó y qué hacer.
+function msjError(e) {
+  const m = String((e && typeof e === "object" ? e.message : e) ?? "").trim();
+  if (!m) return "";
+  if (/failed to fetch|networkerror|load failed|err_|se agotó el tiempo|timeout|timed out/i.test(m)) return "Sin conexión: no se pudo completar. Probá de nuevo cuando tengas señal.";
+  if (/jwt|token.*(expired|invalid)|not authenticated|unauthorized|\b401\b/i.test(m)) return "Tu sesión venció. Volvé a ingresar.";
+  if (/permission denied|row-level security|\b42501\b|insufficient.?privilege/i.test(m)) return "No tenés permiso para hacer eso.";
+  if (/could not find the function|schema cache|does not exist/i.test(m) && /function|relation|column|schema/i.test(m)) return "Falta actualizar la base: corré el SQL pendiente en Neon y tocá Refresh schema cache.";
+  if (/duplicate key|\b23505\b|unique constraint/i.test(m)) return "Ya existe un elemento igual.";
+  if (/violates not-null|null value in column/i.test(m)) return "Falta completar un dato obligatorio.";
+  if (/violates check constraint|invalid input syntax|out of range/i.test(m)) return "Algún dato no tiene el formato correcto.";
+  if (/cannot read propert|is not a function|is not defined|undefined|unexpected token|before initialization/i.test(m))
+    return "Algo falló en la página. Recargá y probá de nuevo; si sigue pasando, avisá al administrador.";
+  // texto en inglés sin traducción conocida
+  if (/^[\x00-\x7F]*$/.test(m) && /\b(the|of|is|not|cannot|could|error|failed|invalid)\b/i.test(m) && !/[¿¡áéíóúñ]/i.test(m))
+    return "No se pudo completar. Probá de nuevo; si sigue pasando, avisá al administrador.";
+  return m;
+}
+
+const ICONO_AVISO = {
+  bien: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  mal: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.2"/></svg>',
+  red: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 16.5a3 3 0 0 1 4 0"/><path d="M4 4l16 16"/></svg>',
+};
+// aviso(texto) = hecho (verde) · aviso(texto, true) = error (rojo) · sin conexión o pendiente = ámbar
 function aviso(texto, mal = false, ms = 0) {
-  if (mal && /failed to fetch|networkerror|load failed|err_|se agotó el tiempo/i.test(texto))
-    texto = "Sin conexión: no se pudo completar. Probá de nuevo cuando tengas señal.";
+  if (mal) texto = msjError(texto);
+  const tipo = !mal ? "bien" : /^sin conexión|sin señal|esperan para subirse|pendiente/i.test(texto) ? "red" : "mal";
   const d = document.createElement("div");
-  d.className = "aviso" + (mal ? " mal" : "");
-  d.textContent = texto;
+  d.className = "aviso aviso-" + tipo + (tipo === "mal" ? " mal" : "");
+  d.setAttribute("role", tipo === "bien" ? "status" : "alert");
+  d.innerHTML = ICONO_AVISO[tipo] + "<span></span>";
+  d.lastChild.textContent = texto;
   $("#avisos").append(d);
-  setTimeout(() => d.remove(), ms || (mal ? 6000 : 2500));
+  setTimeout(() => d.remove(), ms || (tipo === "bien" ? 2500 : 6000));
   return d;
 }
+
+// Confirmación propia (reemplaza confirm() del navegador). Devuelve una promesa con true/false.
+// El botón lleva el verbo de la pregunta («¿Eliminar…?» → «Eliminar») y va en rojo si destruye algo.
+const VERBOS_PELIGRO = /^(eliminar|borrar|quitar|deshacer|descartar|salir|reemplazar|desmarcar|dejar)$/i;
+function verboDe(pregunta) {
+  if (/¿lo agrego igual\?/i.test(pregunta)) return "Agregar igual";
+  if (/¿lo guardo igual\?/i.test(pregunta)) return "Guardar igual";
+  const m = String(pregunta).match(/¿\s*([A-Za-zÁÉÍÓÚáéíóúñÑ]+)/);
+  return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : "Aceptar";
+}
+function dialogoBase(titulo, cuerpo, { si, no = "Cancelar", peligro, campo } = {}) {
+  return new Promise((listo) => {
+    const antes = document.activeElement;
+    const caja = document.createElement("div");
+    caja.className = "dlg-conf";
+    caja.innerHTML = `<form class="dlg-conf-caja" role="alertdialog" aria-modal="true" aria-labelledby="dlg-conf-t">
+      <div class="dlg-cab"><h3 id="dlg-conf-t"></h3></div>
+      ${cuerpo || campo ? `<div class="dlg-cuerpo">${cuerpo ? '<p class="dlg-texto"></p>' : ""}${campo ? `<${campo.largo ? "textarea rows='3'" : "input type='text'"} class="dlg-campo" aria-label="${esc(campo.etiqueta || titulo)}"></${campo.largo ? "textarea" : "input"}>` : ""}</div>` : ""}
+      <div class="dlg-pie"><button type="button" class="boton" data-no></button><button type="submit" class="boton ${peligro ? "boton-peligro-lleno" : "boton-primario"}" data-si></button></div>
+    </form>`;
+    caja.querySelector("h3").textContent = titulo;
+    if (cuerpo) caja.querySelector(".dlg-texto").textContent = cuerpo;
+    caja.querySelector("[data-no]").textContent = no;
+    caja.querySelector("[data-si]").textContent = si;
+    const inp = caja.querySelector(".dlg-campo");
+    if (inp) inp.value = campo.valor ?? "";
+    const cerrar = (v) => { caja.remove(); document.removeEventListener("keydown", tecla, true); try { antes?.focus?.(); } catch {} listo(v); };
+    const tecla = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrar(inp ? null : false); } };
+    document.addEventListener("keydown", tecla, true);
+    caja.querySelector("[data-no]").onclick = () => cerrar(inp ? null : false);
+    caja.addEventListener("click", (e) => { if (e.target === caja) cerrar(inp ? null : false); });
+    caja.querySelector("form").onsubmit = (e) => { e.preventDefault(); cerrar(inp ? inp.value : true); };
+    document.body.append(caja);
+    (inp || caja.querySelector(peligro ? "[data-no]" : "[data-si]")).focus();
+    if (inp) inp.select();
+  });
+}
+function confirmar(pregunta, op = {}) {
+  const t = String(pregunta);
+  // título = la pregunta; el resto (después del primer «?» o del primer salto de línea) = explicación
+  let k = t.indexOf("?"); if (k < 0 || k > 220) k = t.indexOf("\n") - 1; if (k < 0) k = t.length - 1;
+  const titulo = t.slice(0, k + 1).trim(), cuerpo = t.slice(k + 1).trim();
+  const si = op.si || verboDe(t);
+  const peligro = op.peligro ?? VERBOS_PELIGRO.test(si.split(" ")[0]);
+  return dialogoBase(titulo, cuerpo, { si, peligro });
+}
+// Pedido de texto propio (reemplaza prompt()). Devuelve el texto o null si se cancela.
+function pedirTexto(pregunta, valor = "", op = {}) {
+  const t = String(pregunta);
+  const k = t.indexOf("\n");
+  return dialogoBase(k > 0 ? t.slice(0, k) : t, k > 0 ? t.slice(k + 1).trim() : "", { si: op.si || "Aceptar", campo: { valor, largo: op.largo, etiqueta: op.etiqueta } });
+}
+
+// ------------------------------------------------------------ fechas siempre dd/mm/aaaa
+// El campo de fecha del navegador muestra el formato del sistema (mm/dd/aaaa en uno en inglés). Cada
+// <input type="date"> se acompaña de un campo de texto dd/mm/aaaa y un botón de calendario; el campo
+// original queda oculto y sigue siendo el que guarda (value en aaaa-mm-dd, mismos eventos).
+const VALOR_INPUT = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+const isoADmy = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : "");
+function dmyAIso(t) {
+  const m = String(t || "").trim().match(/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{2}|\d{4})$/);
+  if (!m) return null;
+  let [, d, mes, a] = m; if (a.length === 2) a = "20" + a;
+  const iso = `${a}-${mes.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const f = new Date(iso + "T12:00:00");
+  if (isNaN(f) || f.getDate() !== +d || f.getMonth() + 1 !== +mes || +a < 1990 || +a > 2100) return null;
+  return iso;
+}
+const ICO_CALENDARIO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>';
+function mejorarFecha(o) {
+  if (o.dataset.dmy || o.type !== "date") return;
+  o.dataset.dmy = "1";
+  const caja = document.createElement("span");
+  caja.className = "fecha-caja";
+  const t = document.createElement("input");
+  t.type = "text"; t.inputMode = "numeric"; t.autocomplete = "off"; t.placeholder = "dd/mm/aaaa"; t.maxLength = 10;
+  t.className = "fecha-texto " + o.className;
+  t.setAttribute("aria-label", o.getAttribute("aria-label") || o.closest("label")?.firstChild?.textContent?.trim() || "Fecha");
+  if (o.required) { t.required = true; o.required = false; }
+  const bt = document.createElement("button");
+  bt.type = "button"; bt.className = "fecha-cal"; bt.tabIndex = -1; bt.title = "Elegir en el calendario"; bt.setAttribute("aria-label", "Elegir en el calendario");
+  bt.innerHTML = ICO_CALENDARIO;
+  o.parentNode.insertBefore(caja, o);
+  caja.append(t, bt, o);
+  o.classList.add("fecha-oculta"); o.tabIndex = -1; o.setAttribute("aria-hidden", "true");
+  const pintar = () => { t.value = isoADmy(VALOR_INPUT.get.call(o)); };
+  Object.defineProperty(o, "value", { configurable: true, get: () => VALOR_INPUT.get.call(o), set: (v) => { VALOR_INPUT.set.call(o, v); pintar(); } });
+  o.focus = () => t.focus();
+  const sync = () => { t.disabled = o.disabled; bt.disabled = o.disabled; t.readOnly = o.readOnly; };
+  new MutationObserver(sync).observe(o, { attributes: true, attributeFilter: ["disabled", "readonly"] });
+  sync(); pintar();
+  const avisar = (tipo, extra) => o.dispatchEvent(tipo === "keydown" ? new KeyboardEvent("keydown", { key: extra, bubbles: true }) : new Event(tipo, { bubbles: tipo !== "focus" && tipo !== "blur" }));
+  // al escribir: dd/mm/aaaa con las barras solas
+  t.addEventListener("input", (e) => {
+    if (e.inputType?.startsWith("delete")) return;
+    let d = t.value.replace(/[^\d\/]/g, "");
+    if (/^\d{3,}$/.test(d.replace(/\//g, "")) && !d.includes("/")) d = d.slice(0, 2) + "/" + d.slice(2, 4) + (d.length > 4 ? "/" + d.slice(4, 8) : "");
+    else if (/^\d{2}\/\d{3,}$/.test(d)) d = d.slice(0, 5) + "/" + d.slice(5, 9);
+    else if (/^\d{2}$/.test(d) || /^\d{2}\/\d{2}$/.test(d)) d += "/";
+    t.value = d.slice(0, 10);
+  });
+  let antes = "";
+  t.addEventListener("focus", () => { antes = VALOR_INPUT.get.call(o); avisar("focus"); });
+  const confirmarTexto = () => {
+    const txt = t.value.trim();
+    if (!txt) { if (VALOR_INPUT.get.call(o)) { VALOR_INPUT.set.call(o, ""); avisar("input"); avisar("change"); } return true; }
+    const iso = dmyAIso(txt);
+    if (!iso) {
+      pintar();
+      aviso(/^\d{1,2}[\/.\- ]\d{1,2}[\/.\- ](\d{2}|\d{4})$/.test(txt) ? "Esa fecha no existe o está fuera de 1990–2100." : "La fecha va como dd/mm/aaaa, por ejemplo 05/03/2026.", true, 4000);
+      return false;
+    }
+    if (o.max && iso > o.max) { pintar(); aviso(`La fecha no puede ser posterior al ${isoADmy(o.max)}.`, true, 4000); return false; }
+    if (o.min && iso < o.min) { pintar(); aviso(`La fecha no puede ser anterior al ${isoADmy(o.min)}.`, true, 4000); return false; }
+    if (iso !== VALOR_INPUT.get.call(o)) { VALOR_INPUT.set.call(o, iso); avisar("input"); avisar("change"); }
+    pintar();
+    return true;
+  };
+  t.addEventListener("blur", () => { confirmarTexto(); if (VALOR_INPUT.get.call(o) !== antes || true) avisar("blur"); });
+  t.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const ok = confirmarTexto(); if (ok) avisar("keydown", "Enter"); if (t.closest("form") && ok) return; e.preventDefault(); }
+    else if (e.key === "Escape") avisar("keydown", "Escape");
+  });
+  // calendario: el del navegador, sobre el campo original
+  bt.onclick = () => { try { o.showPicker(); } catch { o.classList.remove("fecha-oculta"); o.focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus.call(o); } };
+  o.addEventListener("change", pintar);
+}
+function mejorarFechas(raiz = document) { raiz.querySelectorAll?.('input[type="date"]:not([data-dmy])').forEach(mejorarFecha); }
+new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('input[type="date"]')) mejorarFecha(n); else mejorarFechas(n); } })
+  .observe(document.documentElement, { childList: true, subtree: true });
 
 // ------------------------------------------------------------ estado
 const S = {
@@ -332,7 +490,7 @@ function estadoDatos(modo) {
 }
 async function salirCuenta() {
   const n = misPend().length;
-  if (n && !confirm(`Tenés ${n} cambio${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión que todavía no se ${n === 1 ? "subió" : "subieron"}. Si salís, se pierden. ¿Salir igual?`)) return;
+  if (n && !(await confirmar(`Tenés ${n} cambio${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión que todavía no se ${n === 1 ? "subió" : "subieron"}. Si salís, se pierden. ¿Salir igual?`))) return;
   try {
     if (!S.api) S.api = envolverApi(await conTiempo(crearApi(), 20000));
     await conTiempo(S.api.salir(), 15000);
@@ -604,7 +762,7 @@ function llenarPendientes() {
     const p = S.pend.find((x) => String(x.n) === li.dataset.n);
     if (!p) return;
     const quitar = async () => {
-      if (!confirm(`¿Descartar «${p.txt}»? Ese cambio no se va a subir.`)) return;
+      if (!(await confirmar(`¿Descartar «${p.txt}»? Ese cambio no se va a subir.`))) return;
       S.pend = S.pend.filter((x) => x !== p);
       guardarPend();
       await cargar();
@@ -1039,7 +1197,7 @@ function pintarFichaMant(o) {
   // deshacer una inspección confirmada por error: destildándola, o desde el menú (mantener apretado o clic derecho)
   const deshacerInsp = async (el) => {
     const h = lista.find((x) => String(x.id) === el.dataset.mant);
-    if (!h || !confirm(`¿Deshacer la inspección del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`)) return false;
+    if (!h || !(await confirmar(`¿Deshacer la inspección del ${fecha(f10(h.fecha))}? Vuelve a quedar pendiente.`))) return false;
     try { await S.api.mantDeshacer(h.id); aviso("Inspección deshecha"); S.fm.hechos = null; await refrescarMant(); return true; }
     catch (e) { aviso(e.message, true, 8000); return false; }
   };
@@ -1055,7 +1213,7 @@ function pintarFichaMant(o) {
   if (ep) ep.onclick = () => {
     const dd = ep.closest("dd");
     dd.innerHTML = `<form class="planos-form"><input type="url" name="url" value="${esc(o.planos || "")}" placeholder="https://…" aria-label="Enlace de la carpeta de planos">
-      <button class="boton boton-chico boton-primario" type="submit">Guardar</button><button class="boton boton-chico" type="button" data-cancelar>Cancelar</button></form>`;
+      <button class="boton boton-chico" type="button" data-cancelar>Cancelar</button><button class="boton boton-chico boton-primario" type="submit">Guardar</button></form>`;
     const f = dd.querySelector("form");
     f.url.focus(); f.url.select();
     f.querySelector("[data-cancelar]").onclick = () => pintarFichaMant(o);
@@ -1307,7 +1465,7 @@ function pintarCapas() {
       <label class="nodo nodo-grupo"><input type="checkbox" data-grupo="${g}" ${alguna ? "checked" : ""} data-medio="${alguna && !todasOn}"> ${esc(g)}</label>
       ${capas.map((c) => `<div class="arbol-capa${S.capaOn[c.id] ? "" : " apagada"}">
         <div class="nodo nodo-capa">
-          <button class="plegar" data-plegar="${c.id}" aria-expanded="${!!S.abiertoArbol[c.id]}" aria-label="Mostrar categorías de ${esc(c.nombre)}">${S.abiertoArbol[c.id] ? "▾" : "▸"}</button>
+          <button class="plegar" data-plegar="${c.id}" aria-expanded="${!!S.abiertoArbol[c.id]}" aria-label="Mostrar categorías de ${esc(c.nombre)}"><svg class="ico-orden" viewBox="0 0 24 24" aria-hidden="true"><path d="${S.abiertoArbol[c.id] ? "M7 10l5 5 5-5" : "M10 7l5 5-5 5"}"/></svg></button>
           <label><input type="checkbox" data-capa="${c.id}" ${S.capaOn[c.id] ? "checked" : ""}> ${esc(c.nombre)}</label>
           <span class="n">${n(c)}</span>
         </div>
@@ -1539,8 +1697,8 @@ function bloqueBorrar(tipo, o) {
   let cuerpo;
   if (p && S.perfil?.admin) {
     cuerpo = `<p class="nota" style="margin:0 0 10px">${esc(p.pedido_nombre || "Alguien")} pidió que se borre${p.motivo ? `: "${esc(p.motivo)}"` : "."}</p>
-      <div class="acciones"><button class="boton boton-peligro" type="button" data-resolver="${p.id}" data-aprobar="1">Aprobar y borrar</button>
-      <button class="boton" type="button" data-resolver="${p.id}" data-aprobar="0">Rechazar</button></div>`;
+      <div class="acciones"><button class="boton" type="button" data-resolver="${p.id}" data-aprobar="0">Rechazar</button>
+      <button class="boton boton-peligro-lleno" type="button" data-resolver="${p.id}" data-aprobar="1">Aprobar y borrar</button></div>`;
   } else if (p) {
     cuerpo = `<p class="nota" style="margin:0">Pediste que se borre. Queda así hasta que un administrador lo apruebe o lo rechace.</p>`;
   } else if (S.perfil?.admin) {
@@ -1550,8 +1708,8 @@ function bloqueBorrar(tipo, o) {
     cuerpo = `<button class="boton boton-peligro" type="button" id="pedir-borrado">Pedir que se borre</button>
       <form class="form" id="form-borrado" hidden style="margin-top:10px">
         <label>¿Por qué hay que borrarlo?<textarea name="motivo" rows="2" placeholder="Ej. está duplicado, o quedó mal ubicado"></textarea></label>
-        <div class="acciones"><button class="boton boton-peligro" type="submit">Enviar pedido</button>
-        <button class="boton" type="button" id="cancelar-borrado">Cancelar</button></div>
+        <div class="acciones"><button class="boton" type="button" id="cancelar-borrado">Cancelar</button>
+        <button class="boton boton-peligro-lleno" type="submit">Enviar pedido</button></div>
       </form>
       <p class="nota" style="margin:8px 0 0">Un administrador recibe el pedido y lo aprueba o lo rechaza.</p>`;
   }
@@ -1568,7 +1726,7 @@ function enlazarBorrar(ficha, tipo, o) {
   };
   const b = $("#borrar-elemento", ficha);
   if (b) b.onclick = async () => {
-    if (!confirm(`¿Borrar ${cod}? Se borra para todos (web, QGIS y QField)${conHitos(tipo) ? ", con sus hitos y su cuaderno" : ""}. Queda una copia de respaldo en la base por 30 días.`)) return;
+    if (!(await confirmar(`¿Borrar ${cod}? Se borra para todos (web, QGIS y QField)${conHitos(tipo) ? ", con sus hitos y su cuaderno" : ""}. Queda una copia de respaldo en la base por 30 días.`))) return;
     b.disabled = true;
     try {
       await S.api.pedirBorrado(tipo, o.id, null);
@@ -1601,7 +1759,7 @@ function enlazarBorrar(ficha, tipo, o) {
   });
 }
 async function resolverPedido(id, aprobar, cod, desdeFicha) {
-  if (aprobar && !confirm(`¿Aprobar y borrar ${cod}? Se borra para todos (web, QGIS y QField). Queda una copia de respaldo en la base por 30 días.`)) return;
+  if (aprobar && !(await confirmar(`¿Aprobar y borrar ${cod}? Se borra para todos (web, QGIS y QField). Queda una copia de respaldo en la base por 30 días.`))) return;
   try {
     await S.api.resolverBorrado(id, aprobar);
     aviso(aprobar ? `${cod} borrado` : "Pedido rechazado");
@@ -1646,18 +1804,18 @@ function pintarSolicitudes() {
     ${formas.map((c) => `<div class="pedido">
       <p><b>${esc(nombreForma(c))}</b><br><small>${esc(c.pedido_nombre || "")} · ${fecha(String(c.creado).slice(0, 10))} · ${c.vertices.length} vértices</small></p>
       <div class="acciones">
-        <button class="boton boton-chico" type="button" data-fver="${c.id}">Ver</button>
-        <button class="boton boton-chico boton-primario" type="button" data-fok="${c.id}">Aprobar</button>
+        <button class="boton boton-chico pie-izq" type="button" data-fver="${c.id}">Ver</button>
         <button class="boton boton-chico" type="button" data-fno="${c.id}">Rechazar</button>
+        <button class="boton boton-chico boton-primario" type="button" data-fok="${c.id}">Aprobar</button>
       </div></div>`).join("")}` : ""}
     ${lista.length ? `<h3>Pedidos para borrar <span class="cuenta">${lista.length}</span></h3>
     ${lista.map((x) => `<div class="pedido">
       <p><b>${esc(nombreDe(x))}</b><br><small>${esc(x.pedido_nombre || "")} · ${fecha(String(x.creado).slice(0, 10))}</small>
       ${x.motivo ? `<br><span>"${esc(x.motivo)}"</span>` : ""}</p>
       <div class="acciones">
-        <button class="boton boton-chico" type="button" data-ver="${x.id}">Ver</button>
-        <button class="boton boton-chico boton-peligro" type="button" data-ok="${x.id}">Aprobar y borrar</button>
+        <button class="boton boton-chico pie-izq" type="button" data-ver="${x.id}">Ver</button>
         <button class="boton boton-chico" type="button" data-no="${x.id}">Rechazar</button>
+        <button class="boton boton-chico boton-peligro-lleno" type="button" data-ok="${x.id}">Aprobar y borrar</button>
       </div></div>`).join("")}` : ""}`;
   const porF = (id) => formas.find((c) => c.id === Number(id));
   cont.querySelectorAll("[data-fver]").forEach((b) => (b.onclick = () => { const c = porF(b.dataset.fver); abrirElemento(c.tipo, c.objeto_id); }));
@@ -2059,25 +2217,26 @@ function pintarTabla() {
   const editables = puede ? cols.filter(([k]) => columnaEditable(tipo, k)) : [];
   const admin = !!S.perfil?.admin, nSel = T.sel.size;
   const todosSel = xs.length && xs.every((x) => T.sel.has(x.o.id));
-  const flecha = (k) => (T.orden === k ? (T.desc ? " ▾" : " ▴") : "");
+  const flecha = (k) => (T.orden === k ? `<svg class="ico-orden" viewBox="0 0 24 24" aria-hidden="true"><path d="${T.desc ? "M7 10l5 5 5-5" : "M7 14l5-5 5 5"}"/></svg>` : "");
   caja.innerHTML = `
     ${document.body.classList.contains("tabla-lado") ? `<div class="asa-tabla solo-compu" id="t-asa" role="separator" aria-orientation="vertical" tabindex="0"
       title="Arrastrá para cambiar el ancho de la tabla (hasta la izquierda: solo tabla)" aria-label="Cambiar el ancho de la tabla"></div>` : ""}
     <div class="tabla-barra">
+      <button class="boton boton-chico volver" type="button" id="t-cerrar" title="Cerrar la tabla">${ICO_VOLVER} Volver</button>
       <h2>Tabla de atributos</h2>
       <select id="t-capa" aria-label="Capa">${opcionesCapas(T.capa)}</select>
       <input id="t-buscar" type="search" placeholder="Buscar en la tabla" value="${esc(T.texto)}" aria-label="Buscar">
       <label class="t-check"><input type="checkbox" id="t-respetar" ${T.respetar ? "checked" : ""}> Respetar filtros y categorías</label>
       <span class="t-cuenta">${xs.length} fila${xs.length === 1 ? "" : "s"}${T.sel.size ? ` · ${T.sel.size} elegida${T.sel.size === 1 ? "" : "s"}` : ""}</span>
-      ${!conInformes(tipo) ? "" : `<button class="boton boton-chico" type="button" id="t-pdf" title="PDF A4 de las filas de la tabla, listo para imprimir">Exportar PDF</button>
-      <button class="boton boton-chico" type="button" id="t-excel">Exportar Excel</button>
-      <button class="boton boton-chico" type="button" id="t-cuadernos" title="Documento Word con el cuaderno de ${tipo === "mant" ? "mantenimiento" : "obra"} de las filas de la tabla">Exportar cuadernos</button>`}
+      ${!conInformes(tipo) ? "" : `<button class="boton boton-chico" type="button" id="t-pdf" title="PDF A4 de las filas de la tabla, listo para imprimir">Descargar PDF</button>
+      <button class="boton boton-chico" type="button" id="t-excel">Descargar Excel</button>
+      <button class="boton boton-chico" type="button" id="t-cuadernos" title="Documento Word con el cuaderno de ${tipo === "mant" ? "mantenimiento" : "obra"} de las filas de la tabla">Descargar cuadernos</button>`}
       ${puede ? `<button class="boton boton-chico" type="button" id="t-importar" title="Subir un Excel exportado desde acá, con datos cambiados">Importar Excel</button>
         <input type="file" id="t-archivo" accept=".xlsx,.xls" hidden>` : ""}
       ${document.body.classList.contains("tabla-lado")
         ? `<button class="boton boton-chico solo-compu t-modo" type="button" id="t-ancha" title="La tabla ocupa todo el ancho y se oculta el mapa">Solo tabla</button>`
         : `<button class="boton boton-chico solo-compu t-modo" type="button" id="t-lado" title="El mapa a la izquierda y la tabla a la derecha">Tabla y mapa</button>`}
-      <button class="cerrar" type="button" id="t-cerrar" aria-label="Cerrar la tabla" title="Cerrar la tabla">✕</button>
+
     </div>
     <div class="tabla-import" id="t-import" hidden></div>
     ${elige ? `<form class="tabla-masivo" id="t-masivo" ${nSel ? "" : "hidden"}>
@@ -2231,9 +2390,9 @@ async function borrarElegidas(tipo, filas) {
   const nombres = filas.slice(0, 6).map((x) => nombreBorrar(tipo, x.o)).join(", ") + (n > 6 ? ` y ${n - 6} más` : "");
   let motivo = null;
   if (admin) {
-    if (!confirm(`¿Eliminar ${n === 1 ? "1 elemento" : `${n} elementos`} de ${CAPAS_LISTA.find((c) => c.id === T.capa).nombre}?\n${nombres}\n\nSe borran para todos (web, QGIS y QField)${conHitos(tipo) ? ", con sus hitos y su cuaderno" : ""}. Queda una copia de respaldo en la base por 30 días.`)) return;
+    if (!(await confirmar(`¿Eliminar ${n === 1 ? "1 elemento" : `${n} elementos`} de ${CAPAS_LISTA.find((c) => c.id === T.capa).nombre}?\n${nombres}\n\nSe borran para todos (web, QGIS y QField)${conHitos(tipo) ? ", con sus hitos y su cuaderno" : ""}. Queda una copia de respaldo en la base por 30 días.`))) return;
   } else {
-    motivo = prompt(`Vas a pedir que se eliminen ${n === 1 ? "1 elemento" : `${n} elementos`}: ${nombres}.\n¿Por qué? (lo ve el administrador)`, "");
+    motivo = (await pedirTexto(`Vas a pedir que se eliminen ${n === 1 ? "1 elemento" : `${n} elementos`}: ${nombres}.\n¿Por qué? (lo ve el administrador)`, ""));
     if (motivo === null) return;
   }
   const prog = $("#t-progreso"), b = $("#t-borrar");
@@ -2313,7 +2472,7 @@ async function aplicarMasivo(tipo, k, v, ids) {
   const [col] = columnaEditable(tipo, k);
   const nombre = COLUMNAS_TABLA[tipo].find((c) => c[0] === k)[1];
   if (!ids.length) return;
-  if (!confirm(`¿Poner ${nombre} = ${v ?? "(vacío)"} en ${ids.length} elemento${ids.length === 1 ? "" : "s"}?`)) return;
+  if (!(await confirmar(`¿Poner ${nombre} = ${v ?? "(vacío)"} en ${ids.length} elemento${ids.length === 1 ? "" : "s"}?`))) return;
   const prog = $("#t-progreso"), boton = $("#t-masivo button[type=submit]");
   boton.disabled = true;
   let hechos = 0, errores = 0, ultimo = "";
@@ -2759,9 +2918,15 @@ function pintarFiltros() {
   const directores = vals((x) => partesDO(x.o.director_obra));
   const p = $("#panel-filtros");
   p.innerHTML = `<form class="form filtros" id="form-filtros">
+    <label>Buscar<input type="search" name="texto" value="${esc(S.f.texto)}" placeholder="Código, localidad, licitación o tarea"></label>
     ${S.perfil.iniciales_do ? `<label class="interruptor-fila"><input type="checkbox" name="mias" ${S.f.mias ? "checked" : ""}>
       <span><b>Mis obras</b><br><small>Solo donde el director de obra es ${esc(S.perfil.iniciales_do)}</small></span></label>` : ""}
-    <label>Buscar<input type="search" name="texto" value="${esc(S.f.texto)}" placeholder="Código, localidad, licitación o tarea"></label>
+    ${S.modo === "mant" ? `<fieldset class="filtro-fecha"><legend>Fecha</legend>
+      <label>Cuál<select name="fcampo"><option value="">Ninguna</option>${FECHAS_MANT.map(([k, t]) => `<option value="${k}" ${S.f.fcampo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <div class="dos">
+      <label>Cuándo<select name="fcond"><option value="antes" ${S.f.fcond !== "despues" ? "selected" : ""}>Antes de</option><option value="despues" ${S.f.fcond === "despues" ? "selected" : ""}>Posterior a</option></select></label>
+      <label>Día<input type="date" name="fvalor" value="${esc(S.f.fvalor || "")}"></label></div>
+      <p class="nota">Incluye el día elegido. Las que no tienen esa fecha no aparecen.</p></fieldset>` : ""}
     <label>Director de obra<select name="director">${opciones(directores, S.f.director, "Todos")}</select></label>
     <label>Licitación<select name="licitacion">${opciones(vals((x) => [x.o.licitacion]), S.f.licitacion, "Todas")}</select></label>
     <div class="dos">
@@ -2777,12 +2942,6 @@ function pintarFiltros() {
           .sort((a, b) => Number(a) - Number(b)).map((v) => `<option value="${v}" ${S.f.sub === v ? "selected" : ""}>${v.replace(".", ",")} m</option>`).join("")}</select></label>`}
     </div>
     <label>Año<select name="anio">${opciones(vals((x) => [x.o.anio]), S.f.anio, "Todos")}</select></label>
-    ${S.modo === "mant" ? `<fieldset class="filtro-fecha"><legend>Fecha</legend>
-      <label>Cuál<select name="fcampo"><option value="">Ninguna</option>${FECHAS_MANT.map(([k, t]) => `<option value="${k}" ${S.f.fcampo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-      <div class="dos">
-      <label>Cuándo<select name="fcond"><option value="antes" ${S.f.fcond !== "despues" ? "selected" : ""}>Antes de</option><option value="despues" ${S.f.fcond === "despues" ? "selected" : ""}>Posterior a</option></select></label>
-      <label>Día<input type="date" name="fvalor" value="${esc(S.f.fvalor || "")}"></label></div>
-      <p class="nota">Incluye el día elegido. Las que no tienen esa fecha no aparecen.</p></fieldset>` : ""}
     <button class="boton" type="button" id="limpiar-filtros" ${filtrosActivos() ? "" : "disabled"}>Quitar filtros</button>
     <p class="nota">Los filtros se aplican a todas las capas del mapa y a la lista.</p>
   </form>`;
@@ -2860,7 +3019,7 @@ function enlazarFilas(cont) {
 function prepararMapa() {
   if (S.mapa) return;
   S.mapa = L.map("mapa", { zoomControl: false, attributionControl: true, maxZoom: 21 }).setView([-32.6, -56.0], 7);
-  if (new URLSearchParams(location.search).has("demo")) { window.__mapa = S.mapa; window.__S = S; window.__candadoAuto = candadoAuto; window.__calcVert = calcularVerticalidad; window.__MD = MD; window.__pintarMed = () => pintarMedicion(); window.__abrirFicha = abrirFicha; } // para las pruebas de la demostración
+  if (new URLSearchParams(location.search).has("demo")) { window.__mapa = S.mapa; window.__S = S; window.__candadoAuto = candadoAuto; window.__calcVert = calcularVerticalidad; Object.defineProperty(window, "__MD", { configurable: true, get: () => MD }); window.__pintarMed = () => pintarMedicion(); window.__abrirFicha = abrirFicha; } // para las pruebas de la demostración
   agregarBotonesPaneles();
   L.control.zoom({ position: "topright", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(S.mapa);
   agregarBotonUbicacion();
@@ -2980,11 +3139,22 @@ function atajo(href, icono, texto) {
     : `<span class="atajo apagado" title="Sin ${texto.toLowerCase()} cargados">${ICONO[icono]}<span>${texto}</span></span>`;
 }
 
-const barraCerrar = (texto) => `<div class="cabeza-acciones">
-  <button type="button" class="volver"><span aria-hidden="true">‹</span> ${texto}</button>
-  <button type="button" class="cerrar" aria-label="Cerrar" title="Cerrar">✕</button></div>`;
+// Guía visual: íconos de trazo para volver y cerrar (no caracteres de texto)
+const ICO_VOLVER = '<svg class="ico-nav" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>';
+const ICO_CERRAR = '<svg class="ico-nav" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+// Ficha (panel lateral): «‹ Volver a la lista» y ✕. Abierta desde el mapa: solo ✕ (volver al mapa = cerrar).
+const barraCerrar = (texto) => `<div class="cabeza-acciones${texto === "Volver al mapa" ? " solo-cerrar" : ""}">
+  ${texto === "Volver al mapa" ? "" : `<button type="button" class="volver">${ICO_VOLVER} ${texto}</button>`}
+  <button type="button" class="cerrar" aria-label="Cerrar" title="Cerrar">${ICO_CERRAR}</button></div>`;
+// Pantalla de trabajo (administración, herramientas, tabla): barra fija con ‹ Volver, título (y sección en gris) y una acción
+const barraPagina = (titulo, accion = "") => {
+  const [t, ...r] = String(titulo).split(" · ");
+  return `<header class="med-barra barra-pagina"><button type="button" class="boton boton-chico volver" data-volver>${ICO_VOLVER} Volver</button>
+  <h2>${t}${r.length ? ` <small>· ${r.join(" · ")}</small>` : ""}</h2>${accion}</header>`;
+};
 function enlazarCerrar(cont, fn) {
   cont.querySelectorAll(".volver, .cerrar").forEach((b) => (b.onclick = fn));
+  cont.classList.toggle("pagina", !!cont.querySelector(":scope > .cab-pagina"));
 }
 // Computadora: la ficha ocupa la columna del panel y el mapa (con sus botones) se corre a la derecha.
 // Un botón de panel (Capas, Filtros…) abre su panel encima de la ficha; volver a la estructura lo cierra.
@@ -3240,8 +3410,8 @@ function enlazarAdjuntosForm(form) {
   const pintarLista = () => {
     marcar();
     lista.innerHTML = st.items.map((x, i) => x.tipo === "foto"
-      ? `<span class="adj-mini"><img src="${x.url}" alt="Foto ${i + 1}"><button type="button" class="adj-quitar" data-quitar="${i}" aria-label="Quitar foto">✕</button></span>`
-      : `<span class="adj-mini adj-mini-audio"><audio controls src="${x.url}"></audio><small>${minSeg(x.duracion_s)}</small><button type="button" class="adj-quitar" data-quitar="${i}" aria-label="Quitar nota de voz">✕</button></span>`).join("");
+      ? `<span class="adj-mini"><img src="${x.url}" alt="Foto ${i + 1}"><button type="button" class="adj-quitar" data-quitar="${i}" aria-label="Quitar foto">${ICO_CERRAR}</button></span>`
+      : `<span class="adj-mini adj-mini-audio"><audio controls src="${x.url}"></audio><small>${minSeg(x.duracion_s)}</small><button type="button" class="adj-quitar" data-quitar="${i}" aria-label="Quitar nota de voz">${ICO_CERRAR}</button></span>`).join("");
     lista.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => { const [x] = st.items.splice(+b.dataset.quitar, 1); URL.revokeObjectURL(x.url); pintarLista(); }));
   };
   form.querySelector("[data-fotos]").onchange = async (ev) => {
@@ -3312,8 +3482,8 @@ function verFoto(urls, desde = 0) {
   let i = desde;
   const varias = urls.length > 1;
   const d = Object.assign(document.createElement("div"), { className: "adj-visor", innerHTML: `<img src="${urls[i]}" alt="Foto" draggable="false">
-    <button type="button" class="boton boton-chico visor-cerrar" aria-label="Cerrar">✕</button>
-    ${varias ? `<button type="button" class="visor-flecha visor-ant" aria-label="Foto anterior">‹</button><button type="button" class="visor-flecha visor-sig" aria-label="Foto siguiente">›</button><span class="visor-cuenta"></span>` : ""}` });
+    <button type="button" class="boton boton-chico visor-cerrar" aria-label="Cerrar">${ICO_CERRAR}</button>
+    ${varias ? `<button type="button" class="visor-flecha visor-ant" aria-label="Foto anterior"><svg class="ico-nav" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><button type="button" class="visor-flecha visor-sig" aria-label="Foto siguiente"><svg class="ico-nav" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></button><span class="visor-cuenta"></span>` : ""}` });
   const img = d.querySelector("img"), cuenta = d.querySelector(".visor-cuenta");
   const mostrarN = () => { img.src = urls[i]; if (cuenta) cuenta.textContent = `${i + 1} / ${urls.length}`; img.style.transform = ""; };
   const ir = (paso) => { if (!varias) return; i = (i + paso + urls.length) % urls.length; mostrarN(); };
@@ -3413,19 +3583,19 @@ function ventanaNota({ tipo, o, origen = "obra", volver, n = null, placeholder =
       ${nueva ? "" : `<div class="adj-guardados"></div>`}
       ${adjuntosFormHtml()}
     </div>
-    <div class="acciones cn-pie"><button class="boton boton-primario" type="submit">Guardar</button>
-      ${nueva ? "" : `<button class="boton boton-peligro" type="button" data-eliminar>Eliminar</button>`}
-      <button class="boton" type="button" data-cancelar>Cancelar</button></div>
+    <div class="acciones cn-pie">${nueva ? "" : `<button class="boton boton-peligro pie-izq" type="button" data-eliminar>Eliminar</button>`}
+      <button class="boton" type="button" data-cancelar>Cancelar</button>
+      <button class="boton boton-primario" type="submit">Guardar</button></div>
   </form>`;
   document.body.appendChild(caja);
   document.body.classList.add("cn-abierta");
   const f = caja.querySelector("form"), adj = enlazarAdjuntosForm(f), quitar = new Set();
   const textoInicial = f.texto.value;
   const cerrar = () => { caja.remove(); document.body.classList.remove("cn-abierta"); };
-  const cancelar = () => {
+  const cancelar = async () => {
     if (adj.grabando()) return aviso("Primero detené la grabación.", true);
     const cambio = f.texto.value !== textoInicial || adj.hay() || quitar.size;
-    if (cambio && !confirm("¿Descartar lo que escribiste?")) return;
+    if (cambio && !(await confirmar("¿Descartar lo que escribiste?"))) return;
     cerrar();
   };
   f.querySelector("[data-cancelar]").onclick = cancelar;
@@ -3438,7 +3608,7 @@ function ventanaNota({ tipo, o, origen = "obra", volver, n = null, placeholder =
     const guard = f.querySelector(".adj-guardados");
     S.api.adjuntos([n.id]).then((lista) => {
       if (!lista.length || !guard.isConnected) return;
-      guard.innerHTML = `<div class="adj-lista">${lista.map((a) => `<span class="adj-mini${a.tipo === "audio" ? " adj-mini-audio" : ""}" data-adj="${a.id}">${a.tipo === "foto" ? '<span class="cargando"></span>' : `<small>Nota de voz · ${minSeg(a.duracion_s)}</small>`}<button type="button" class="adj-quitar" aria-label="Quitar">✕</button></span>`).join("")}</div>`;
+      guard.innerHTML = `<div class="adj-lista">${lista.map((a) => `<span class="adj-mini${a.tipo === "audio" ? " adj-mini-audio" : ""}" data-adj="${a.id}">${a.tipo === "foto" ? '<span class="cargando"></span>' : `<small>Nota de voz · ${minSeg(a.duracion_s)}</small>`}<button type="button" class="adj-quitar" aria-label="Quitar">${ICO_CERRAR}</button></span>`).join("")}</div>`;
       for (const a of lista) {
         const nodo = guard.querySelector(`[data-adj="${a.id}"]`);
         if (a.tipo === "foto") urlAdjunto(a).then((u) => { if (u) nodo.querySelector(".cargando").outerHTML = `<img src="${u}" alt="Foto">`; }).catch(() => {});
@@ -3446,7 +3616,7 @@ function ventanaNota({ tipo, o, origen = "obra", volver, n = null, placeholder =
       }
     }).catch(() => {});
     f.querySelector("[data-eliminar]").onclick = async () => {
-      if (!confirm(`¿Eliminar la entrada del ${fecha(String(n.fecha).slice(0, 10))}?\n«${String(n.texto || "").slice(0, 120)}»`)) return;
+      if (!(await confirmar(`¿Eliminar la entrada del ${fecha(String(n.fecha).slice(0, 10))}?\n«${String(n.texto || "").slice(0, 120)}»`))) return;
       try { await S.api.borrarNota(n.id); cerrar(); aviso("Entrada eliminada (se puede deshacer en el historial)"); await volver(); }
       catch (e) { aviso(e.message, true); }
     };
@@ -3569,7 +3739,7 @@ function enlazarAyudamemoria(ficha, tipo, o) {
         const fila = tipo === "estructura" ? filaOIEstructura(o) : await elegirFilaOI(o);
         if (!fila) throw new Error("");
         await descargarSolicitudOI(o, fila);
-      } else if (col === "OI" && !confirm("¿Desmarcar «OI solicitada»? Vuelve a quedar sin solicitar.")) throw new Error("");
+      } else if (col === "OI" && !(await confirmar("¿Desmarcar «OI solicitada»? Vuelve a quedar sin solicitar."))) throw new Error("");
       await guardarAyuda(tipo, o, col, k, valor);
       c.closest(".ayuda").classList.toggle("hecho", valor);
       if (col === "OI") c.closest(".ayuda").querySelector("[data-texto-oi]").textContent = valor ? "OI solicitada" : "Solicitar OI";
@@ -3903,7 +4073,7 @@ function enlazarHito(row, tipo, obraId) {
 async function abrirAdmin() {
   const caja = $("#admin");
   caja.hidden = false;
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Usuarios</h2></div><p class="nota" style="padding:0 16px">Cargando…</p>`;
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Usuarios")}</div><p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   let cuentas;
   try { cuentas = await S.api.adminUsuarios(); }
@@ -3934,7 +4104,7 @@ async function abrirAdmin() {
     <label class="check jefe-check"><input type="checkbox" name="jefe" ${c?.jefe ? "checked" : ""}> Jefe de oficina (edita en los dos)</label></div>`;
   const rolSel = (r) => `<select name="rol"><option value="EDITOR" ${r === "EDITOR" ? "selected" : ""}>Editor</option><option value="LECTOR" ${r === "LECTOR" ? "selected" : ""}>Solo visualizar</option></select>`;
   const reg = (c) => (c.registrado ? "se registró el " + fecha(String(c.registrado).slice(0, 10)) : "");
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Usuarios</h2>
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Usuarios")}
       <p class="nota">Quien se registra en la web con un correo @antel.com.uy o @mail.antel.com.uy aparece acá. Aprobala: por defecto entra como <b>Solo visualizar</b> (ve todas las obras, sin D.O.); si es director de obra, elegí «Con obras» y cuál.
         El <b>sector</b> dice dónde edita: Proyectos o Mantenimiento; el otro lo ve sin poder cambiar nada. El <b>jefe de oficina</b> edita en los dos.</p></div>
     <div class="ficha-bloque">
@@ -3946,8 +4116,8 @@ async function abrirAdmin() {
           <div class="dos"><label>Permiso${rolSel("LECTOR")}</label>
           <label class="campo-tipo">Tipo de usuario${tipoSel(false)}</label></div>
           ${doSel("", false)}
-          <div class="acciones"><button class="boton boton-primario" type="submit">Aprobar</button>
-          <button class="boton boton-peligro" type="button" data-eliminar>Eliminar pedido</button></div>
+          <div class="acciones"><button class="boton boton-peligro pie-izq" type="button" data-eliminar>Descartar pedido</button>
+          <button class="boton boton-primario" type="submit">Habilitar</button></div>
         </form>`).join("") : `<p class="nota">No hay cuentas nuevas. Cuando alguien use "Crear cuenta" en la web, va a aparecer acá.</p>`}
     </div>
     <div class="ficha-bloque">
@@ -3959,9 +4129,9 @@ async function abrirAdmin() {
           <div class="dos"><label>Permiso${rolSel(c.rol)}</label>
           <label class="campo-tipo" ${c.sector === "mantenimiento" ? "hidden" : ""}>Tipo de usuario${tipoSel(c.con_obras ?? !!c.iniciales_do)}</label></div>
           ${doSel(c.iniciales_do || "", c.sector !== "mantenimiento" && (c.con_obras ?? !!c.iniciales_do))}
-          <div class="acciones"><button class="boton" type="submit">Guardar cambios</button>
-          ${c.user_id === S.perfil.user_id ? "" : `<button class="boton boton-peligro" type="button" data-quitar>Quitar acceso</button>
-          ${c.admin ? "" : `<button class="boton boton-peligro" type="button" data-eliminar>Eliminar cuenta</button>`}`}</div>
+          <div class="acciones">${c.user_id === S.perfil.user_id ? "" : `<button class="boton boton-peligro pie-izq" type="button" data-quitar>Quitar acceso</button>
+          ${c.admin ? "" : `<button class="boton boton-peligro" type="button" data-eliminar>Eliminar cuenta</button>`}`}
+          <button class="boton boton-primario" type="submit">Guardar cambios</button></div>
         </form>`).join("")}
     </div>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
@@ -4000,7 +4170,7 @@ async function abrirAdmin() {
     const del = f.querySelector("[data-eliminar]");
     if (del) del.onclick = async () => {
       const quien = f.querySelector(".cuenta-mail b")?.textContent || "esta cuenta";
-      if (!confirm(`¿Eliminar la cuenta de ${quien}?\n\nNo va a poder entrar más a la web (si quiere volver, tiene que crear la cuenta de nuevo). Lo que cargó (cuaderno, mediciones) queda.`)) return;
+      if (!(await confirmar(`¿Eliminar la cuenta de ${quien}?\n\nNo va a poder entrar más a la web (si quiere volver, tiene que crear la cuenta de nuevo). Lo que cargó (cuaderno, mediciones) queda.`))) return;
       f.querySelectorAll("button").forEach((b) => (b.disabled = true));
       try {
         const r = await S.api.adminEliminarCuenta(f.dataset.id);
@@ -4010,7 +4180,7 @@ async function abrirAdmin() {
     };
     const q = f.querySelector("[data-quitar]");
     if (q) q.onclick = async () => {
-      if (!confirm(`¿Quitarle el acceso a ${f.nombre.value}? Su cuenta sigue existiendo y la podés volver a habilitar.`)) return;
+      if (!(await confirmar(`¿Quitarle el acceso a ${f.nombre.value}? Su cuenta sigue existiendo y la podés volver a habilitar.`))) return;
       try { await S.api.adminQuitar(f.dataset.id); aviso("Acceso quitado"); abrirAdmin(); }
       catch (e) { aviso(e.message, true); }
     };
@@ -4234,7 +4404,7 @@ async function abrirCandadosAdmin() {
   const caja = $("#admin");
   $("#ficha").hidden = true;
   caja.hidden = false;
-  const cabeza = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Candados</h2></div>`;
+  const cabeza = `<div class="ficha-cabeza cab-pagina">${barraPagina("Candados")}</div>`;
   caja.innerHTML = cabeza + `<p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   let cfg;
@@ -4265,7 +4435,7 @@ async function abrirCandadosAdmin() {
         <input type="color" name="color" value="${esc(c.color)}" aria-label="Color de ${esc(c.nombre)}">
         <input name="nombre" value="${esc(c.nombre)}" required aria-label="Nombre">
         <button class="boton" type="submit">Guardar</button>
-        <button class="boton boton-peligro" type="button" data-borrar title="Borrar el color">✕</button></form>`).join("")}
+        <button class="boton boton-peligro" type="button" data-borrar title="Borrar el color">${ICO_CERRAR}</button></form>`).join("")}
         <form class="cand-color" data-clave="">
         <input type="color" name="color" value="#888888" aria-label="Color nuevo">
         <input name="nombre" placeholder="Color nuevo" required aria-label="Nombre del color nuevo">
@@ -4285,7 +4455,7 @@ async function abrirCandadosAdmin() {
         ${elegirColor("color", l.color)}
         <input name="coords" value="${esc(coords(l))}" placeholder="-34.70, -55.90" aria-label="Ubicación (latitud, longitud)">
         <button class="boton" type="submit">Guardar</button>
-        <button class="boton boton-peligro" type="button" data-borrar title="Borrar la localidad">✕</button></form>`).join("")}
+        <button class="boton boton-peligro" type="button" data-borrar title="Borrar la localidad">${ICO_CERRAR}</button></form>`).join("")}
       </div>
       <h3>Agregar localidad en ${esc(nombreDepto(CD.depto))}</h3>
       <form class="cand-loc cand-nueva" data-id="">
@@ -4306,7 +4476,7 @@ async function abrirCandadosAdmin() {
   caja.querySelectorAll(".cand-color").forEach((f) => {
     f.onsubmit = (ev) => { ev.preventDefault(); probar(f, () => S.api.adminGuardarCandadoColor(f.dataset.clave, f.nombre.value.trim(), f.color.value), `Color «${f.nombre.value.trim()}» guardado`); };
     const b = f.querySelector("[data-borrar]");
-    if (b) b.onclick = () => confirm(`¿Borrar el color «${f.nombre.value}»?`) && probar(f, () => S.api.adminBorrarCandadoColor(f.dataset.clave), "Color borrado");
+    if (b) b.onclick = async () => (await confirmar(`¿Borrar el color «${f.nombre.value}»?`)) && probar(f, () => S.api.adminBorrarCandadoColor(f.dataset.clave), "Color borrado");
   });
   const general_f = caja.querySelector(".cand-general");
   general_f.onsubmit = (ev) => {
@@ -4335,7 +4505,7 @@ async function abrirCandadosAdmin() {
         `${f.nombre.value.trim()} ${id == null ? "agregada" : "guardada"}`);
     };
     const b = f.querySelector("[data-borrar]");
-    if (b) b.onclick = () => confirm(`¿Borrar la localidad «${f.nombre.value}»?`) && probar(f, () => S.api.adminBorrarCandadoLugar(Number(f.dataset.id)), "Localidad borrada");
+    if (b) b.onclick = async () => (await confirmar(`¿Borrar la localidad «${f.nombre.value}»?`)) && probar(f, () => S.api.adminBorrarCandadoLugar(Number(f.dataset.id)), "Localidad borrada");
   });
 }
 // ---- Firmas de los directores de obra (solo administrador): el título (Arq. o Ing.) de cada D.O.
@@ -4345,7 +4515,7 @@ async function abrirFirmasAdmin() {
   const caja = $("#admin");
   $("#ficha").hidden = true;
   caja.hidden = false;
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Firmas de directores de obra</h2></div><p class="nota" style="padding:0 16px">Cargando…</p>`;
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Firmas de directores de obra")}</div><p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   let firmas;
   try { FIRMAS = null; firmas = await firmasDO(); }
@@ -4356,7 +4526,7 @@ async function abrirFirmasAdmin() {
       <b>${esc(ini)}</b>
       <select name="titulo" aria-label="Título de ${esc(ini)}">${["Arq.", "Ing."].map((t) => `<option ${(f?.titulo || "Ing.") === t ? "selected" : ""}>${t}</option>`).join("")}</select>
       <span class="firma-nombre${f?.nombre ? "" : " falta"}">${f?.nombre ? esc(`${f.titulo || "Ing."} ${f.nombre}`) : "Ningún usuario tiene este D.O."}</span></form>`; };
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Firmas de directores de obra</h2></div>
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Firmas de directores de obra")}</div>
     <div class="ficha-bloque">
       <p class="nota">Así firma cada director de obra la Notificación. El nombre es el del usuario que tiene asignado ese D.O. (se cambia en Usuarios y permisos); acá se elige el título.</p>
       <div class="firmas-lista">${inis.map(fila).join("")}</div>
@@ -4380,7 +4550,7 @@ async function abrirPlantillasAdmin() {
   const caja = $("#admin");
   $("#ficha").hidden = true;
   caja.hidden = false;
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Plantillas de exportación</h2></div><p class="nota" style="padding:0 16px">Cargando…</p>`;
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Plantillas de exportación")}</div><p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   let hay;
   try { hay = await S.api.adminPlantillas(); }
@@ -4398,7 +4568,7 @@ async function abrirPlantillasAdmin() {
       <span class="aj-texto"><b>${esc(n)}</b><small>${p ? `${kb(p.bytes)} · subida ${fecha(String(p.actualizada).slice(0, 10))}${p.subida_por ? " por " + esc(p.subida_por) : ""}` : `<span class="falta">Falta: la exportación que la usa no funciona</span>`}</small></span>
       <button class="boton" type="button" data-subir>${p ? "Reemplazar" : "Subir"}</button></li>`;
   };
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Plantillas de exportación</h2></div>
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Plantillas de exportación")}</div>
     <div class="ficha-bloque">
       <p class="nota">Las planillas que usa la web para exportar. Están guardadas en la base: solo las bajan las cuentas habilitadas, y no están en el repositorio público. Para cambiar el formato, reemplazá la plantilla por un archivo con el mismo diseño de celdas. En «notificacion.docx» la web reemplaza {FECHA}, {OBJETO} (nombre, RBS y código), {FIRMA}, {NOMBRE}, {CODIGO} y {DO}.</p>
       <ul class="plantillas-lista">${nombres.map(fila).join("")}</ul>
@@ -4417,7 +4587,7 @@ async function abrirPlantillasAdmin() {
     const nombre = destino || f.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9._-]+/g, "-").replace(/^-+/, "");
     if (!/\.(xlsx|docx)$/.test(nombre)) return aviso("La plantilla tiene que ser un .xlsx o un .docx", true);
     if (destino && nombre.split(".").pop() !== f.name.toLowerCase().split(".").pop()) return aviso(`«${destino}» se reemplaza por un archivo del mismo tipo`, true);
-    if (porNombre[nombre] && !confirm(`¿Reemplazar la plantilla «${nombre}»? Las próximas exportaciones van a usar el archivo nuevo.`)) return;
+    if (porNombre[nombre] && !(await confirmar(`¿Reemplazar la plantilla «${nombre}»? Las próximas exportaciones van a usar el archivo nuevo.`))) return;
     try {
       const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = mal; r.readAsDataURL(f); });
       await S.api.adminGuardarPlantilla(nombre, b64);
@@ -4434,7 +4604,7 @@ async function abrirHistorial(elemento = null) {
   const caja = $("#admin");
   $("#ficha").hidden = true;
   caja.hidden = false;
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Historial de cambios</h2></div><p class="nota" style="padding:0 16px">Cargando…</p>`;
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Historial de cambios")}</div><p class="nota" style="padding:0 16px">Cargando…</p>`;
   enlazarCerrar(caja, () => { caja.hidden = true; });
   try { H.filas = await S.api.historial(30); }
   catch (e) { caja.querySelector(".nota").textContent = e.message; return; }
@@ -4452,7 +4622,7 @@ function pintarHistorial() {
     && (!el || a.hs.some((h) => (h.tipo === el.tipo && h.objeto_id === el.id) || (h.padre_tipo === el.tipo && h.padre_id === el.id)));
   const lista = acciones.filter(vale);
   const cuando = (iso) => { const d = new Date(iso); return `${fecha(iso.slice(0, 10))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  caja.innerHTML = `<div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Historial de cambios</h2>
+  caja.innerHTML = `<div class="ficha-cabeza cab-pagina">${barraPagina("Historial de cambios")}
       <p class="nota" style="margin:0">Lo que se agregó, cambió o borró desde la web en los últimos 30 días, de quién y cuándo. Lo hecho desde QGIS o QField no aparece.</p></div>
     <form class="form hist-filtros" id="hist-filtros">
       ${el ? `<p class="hist-elemento">Solo <b>${esc(el.nombre)}</b> <button type="button" class="enlace" id="hist-todos">Ver todo</button></p>` : ""}
@@ -4497,12 +4667,12 @@ function pintarHistorial() {
 }
 
 async function deshacerAccion(a, b) {
-  if (!confirm(`¿Deshacer este cambio de ${a.usuario}?\n${tituloAccion(a)}\n\nVuelve a quedar como estaba antes, para todos (web, QGIS y QField).`)) return;
+  if (!(await confirmar(`¿Deshacer este cambio de ${a.usuario}?\n${tituloAccion(a)}\n\nVuelve a quedar como estaba antes, para todos (web, QGIS y QField).`))) return;
   b.disabled = true;
   try {
     let r = await S.api.deshacerCambio(a.tx, false);
     if (r === "CAMBIADO_DESPUES") {
-      if (!confirm("Después de este cambio, alguien volvió a cambiar lo mismo. Si lo deshacés, esos cambios posteriores también se pierden (quedan anotados en el historial). ¿Deshacer igual?")) { b.disabled = false; return; }
+      if (!(await confirmar("Después de este cambio, alguien volvió a cambiar lo mismo. Si lo deshacés, esos cambios posteriores también se pierden (quedan anotados en el historial). ¿Deshacer igual?"))) { b.disabled = false; return; }
       r = await S.api.deshacerCambio(a.tx, true);
     }
     aviso(r === "NADA" ? "Ese cambio ya estaba deshecho." : "Cambio deshecho");
@@ -4604,7 +4774,7 @@ function aplicarUI() {
     a.setAttribute("aria-pressed", on);
   });
   const b = $("#plegar-panel");
-  b.textContent = "✕";
+  b.innerHTML = ICO_CERRAR;
   b.setAttribute("aria-label", "Cerrar panel");
   b.title = b.getAttribute("aria-label");
   $("#abrir-panel").hidden = true;
@@ -4929,7 +5099,7 @@ function pintarNuevo() {
       ${dl("dl-lic", vals("obra", "licitacion"))}${dl("dl-tarea", vals("obra", "tarea"))}`;
 
   caja.innerHTML = `
-    <div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Punto nuevo</h2>
+    <div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">Nuevo punto</h2>
       <p class="nota" style="margin:0">Buscá las coordenadas o tocá el mapa. Después podés arrastrar la marca para corregir la ubicación.</p>
       <div class="botones-nuevo">
         <button class="boton boton-chico boton-pegar" type="button" id="abrir-pegar" title="Pegar puntos copiados en QGIS o coordenadas de Excel" ${S.modo === "mant" ? "hidden" : ""}>Pegar desde QGIS o Excel</button>
@@ -4972,8 +5142,8 @@ function pintarNuevo() {
       </div>
       <div class="ficha-bloque acciones-nuevo">
         <p class="error" id="error-nuevo" hidden></p>
-        <button class="boton boton-primario" type="submit">Agregar punto</button>
         <button class="boton" type="button" id="cancelar-nuevo">Cancelar</button>
+        <button class="boton boton-primario" type="submit">Agregar punto</button>
       </div>
     </form>`;
 
@@ -5050,9 +5220,9 @@ async function guardarNuevo(ev) {
   if (relev && f.Z.value.trim() && isNaN(Number(f.Z.value.trim().replace(",", ".")))) { f.Z.focus(); return mal("La Z tiene que ser un número en metros, por ejemplo 34,5."); }
   const existentes = amoj ? [] : S.datos[relev ? "relev" : NV.capa]; // varios mojones comparten el código del sitio
   const repetido = codigo && existentes.find((o) => normal(o.codigo) === normal(codigo));
-  if (amoj && S.datos.amoj.some((m) => distM(m, NV) < 0.5) && !confirm("Ya hay un mojón en ese mismo lugar. ¿Lo agrego igual?")) return;
+  if (amoj && S.datos.amoj.some((m) => distM(m, NV) < 0.5) && !(await confirmar("Ya hay un mojón en ese mismo lugar. ¿Lo agrego igual?"))) return;
   const que = { estructura: "una estructura", obra: "una obra", relevamiento: "un punto de relevamiento", amojonamiento: "un mojón" }[NV.capa];
-  if (repetido && !confirm(`Ya hay ${que} con el código ${repetido.codigo}. ¿Lo agrego igual?`)) return;
+  if (repetido && !(await confirmar(`Ya hay ${que} con el código ${repetido.codigo}. ¿Lo agrego igual?`))) return;
   const datos = {};
   f.querySelectorAll(".form [name]").forEach((el) => {
     if (["capa", "coord", "lat", "lon", "_fin", "_rd"].includes(el.name)) return;
@@ -5514,8 +5684,8 @@ function pintarPegar() {
       <div class="ficha-bloque acciones-nuevo">
         <p class="nota" id="pegar-progreso" hidden></p>
         <p class="error" id="pegar-error" hidden></p>
-        <button class="boton boton-primario" type="submit" ${van.length ? "" : "disabled"}>Pegar ${van.length === 1 && unidos ? "el polígono" : van.length} en ${NOMBRE_DESTINO[PG.capa]}</button>
         <button class="boton" type="button" id="cancelar-pegar">Cancelar</button>
+        <button class="boton boton-primario" type="submit" ${van.length ? "" : "disabled"}>Pegar ${van.length === 1 && unidos ? "el polígono" : van.length} en ${NOMBRE_DESTINO[PG.capa]}</button>
       </div>
     </form>`;
   enlazarCerrar(caja, cerrarPegar);
@@ -5820,8 +5990,8 @@ function bloqueForma(tipo, x, nombre) {
     cuerpo = `<p class="nota" style="margin:0 0 10px">${esc(c.pedido_nombre || "Alguien")} pidió cambiar la forma: queda con ${c.vertices.length} vértices${
       c.datos && (c.datos["CÓDIGO"] !== undefined || c.datos.PADRON !== undefined) ? ` y ${tipo === "padron" ? "número" : "código"} «${esc((tipo === "padron" ? c.datos.PADRON : c.datos["CÓDIGO"]) || "vacío")}»` : ""}.
       En el mapa, la forma propuesta se ve en naranja.</p>
-      <div class="acciones"><button class="boton boton-primario" type="button" data-forma="${c.id}" data-aprobar="1">Aprobar cambio</button>
-      <button class="boton" type="button" data-forma="${c.id}" data-aprobar="0">Rechazar</button></div>`;
+      <div class="acciones"><button class="boton" type="button" data-forma="${c.id}" data-aprobar="0">Rechazar</button>
+      <button class="boton boton-primario" type="button" data-forma="${c.id}" data-aprobar="1">Aprobar cambio</button></div>`;
   } else if (c && c.mia) {
     cuerpo = `<p class="nota" style="margin:0 0 10px">Pediste un cambio de forma. Queda así hasta que un administrador lo apruebe o lo rechace. En el mapa se ve en naranja.</p>
       <button class="boton" type="button" id="editar-forma">Corregir mi pedido</button>`;
@@ -5845,7 +6015,7 @@ function enlazarForma(ficha, tipo, x, nombre) {
   ficha.querySelectorAll("[data-forma]").forEach((bt) => (bt.onclick = () => resolverCambioForma(Number(bt.dataset.forma), bt.dataset.aprobar === "1", nombre)));
 }
 async function resolverCambioForma(id, aprobar, nombre) {
-  if (aprobar && !confirm(`¿Aprobar el cambio de ${nombre}? Se cambia para todos (web, QGIS y QField); la forma anterior queda de respaldo por 30 días.`)) return;
+  if (aprobar && !(await confirmar(`¿Aprobar el cambio de ${nombre}? Se cambia para todos (web, QGIS y QField); la forma anterior queda de respaldo por 30 días.`))) return;
   try {
     await S.api.resolverForma(id, aprobar);
     aviso(aprobar ? `${nombre}: cambio aprobado` : "Cambio rechazado");
@@ -6092,7 +6262,7 @@ function listaCodigosAgri() {
 function pintarDibujo() {
   const caja = $("#nuevo"), tri = DIB.destino === "triangulo", ed = DIB.editar;
   caja.innerHTML = `
-    <div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">${ed ? `Editar ${esc(ed.nombre)}` : "Polígono nuevo"}</h2>
+    <div class="ficha-cabeza">${barraCerrar("Volver al mapa")}<h2 class="admin-titulo">${ed ? `Editar ${esc(ed.nombre)}` : "Nuevo polígono"}</h2>
       <p class="nota" style="margin:0">${ed
         ? "Arrastrá un vértice para moverlo. Para eliminarlo, dejalo apretado un momento (en la computadora, clic derecho). Para agregar uno, tocá el + en la mitad de un lado (o arrastralo), o tocá el mapa cerca del lado. Cerca de un mojón, el vértice se engancha a él. Nada se guarda hasta que aceptes."
         : "Tocá el mapa para marcar cada vértice. Cerca de un mojón, el vértice se engancha a él (rojo); en otro lugar queda como punto extra (blanco). Arrastrá un vértice para moverlo; para eliminarlo, dejalo apretado un momento (en la computadora, clic derecho). Tocá el 1 para cerrar."}</p>
@@ -6127,34 +6297,34 @@ function pintarDibujo() {
       </div>
       <div class="ficha-bloque acciones-nuevo">
         <p class="error" id="dib-error" hidden></p>
-        <button class="boton boton-primario" type="submit" id="dib-guardar">${ed ? "Aceptar cambios" : `Guardar ${tri ? "triángulo" : "padrón"}`}</button>
         <button class="boton" type="button" id="dib-cancelar">Cancelar</button>
+        <button class="boton boton-primario" type="submit" id="dib-guardar">${ed ? "Guardar cambios" : `Guardar ${tri ? "triángulo" : "padrón"}`}</button>
       </div>
     </form>`;
   enlazarCerrar(caja, salirDibujo);
   const f = $("#form-dibujo");
   $("#dib-cancelar").onclick = salirDibujo;
   const dp = $("#dib-pegar");
-  if (dp) dp.onclick = () => {
-    if (DIB.v.length >= 2 && !confirm("¿Dejar el polígono que estás dibujando para pegar lo copiado?")) return;
+  if (dp) dp.onclick = async () => {
+    if (DIB.v.length >= 2 && !(await confirmar("¿Dejar el polígono que estás dibujando para pegar lo copiado?"))) return;
     pegarDesdePortapapeles(DIB.destino);
   };
   f.querySelectorAll("input[name=destino]").forEach((r) => (r.onchange = () => { DIB.destino = DIB.ultimoDestino = r.value; pintarDibujo(); }));
   if (f.codigo) f.codigo.oninput = () => { DIB.tocado = true; DIB.datos["CÓDIGO"] = f.codigo.value.trim(); };
   if (f.padron) f.padron.oninput = () => { DIB.datos.PADRON = f.padron.value.trim(); };
   $("#dib-deshacer").onclick = () => { if (DIB.pasos.length) DIB.v = DIB.pasos.pop(); dibujarDibujo(); actualizarMedidas(); };
-  $("#dib-borrar").onclick = () => {
+  $("#dib-borrar").onclick = async () => {
     if (ed) { guardarPaso(); DIB.v = DIB.original.map((p) => ({ ...p })); dibujarDibujo(); actualizarMedidas(); return; }
-    if (confirm("¿Borrar todos los vértices dibujados?")) { guardarPaso(); DIB.v = []; dibujarDibujo(); actualizarMedidas(); }
+    if ((await confirmar("¿Borrar todos los vértices dibujados?"))) { guardarPaso(); DIB.v = []; dibujarDibujo(); actualizarMedidas(); }
   };
   $("#dib-acercar").onclick = () => S.mapa.setZoom(ZOOM_AGRI);
-  $("#dib-cargar").onclick = () => {
+  $("#dib-cargar").onclick = async () => {
     const pts = leerListaCoordenadas($("#dib-texto").value), err = $("#dib-error-coord");
     const sis = sistemaDe({ filas: pts.map((p) => ({ geo: p })) });
     const verts = pts.map((p) => aGrados(p, sis)).filter((p) => p && dentroDeUruguay(p.lat, p.lon));
     if (verts.length < 1) { err.textContent = "No encontré coordenadas en Uruguay en lo pegado."; err.hidden = false; return; }
     err.hidden = true;
-    if (DIB.v.length && !confirm(`¿Reemplazar los ${DIB.v.length} vértices dibujados por los ${verts.length} pegados?`)) return;
+    if (DIB.v.length && !(await confirmar(`¿Reemplazar los ${DIB.v.length} vértices dibujados por los ${verts.length} pegados?`))) return;
     guardarPaso();
     const nro = $("#dib-texto").value.match(/padr[oó]n\D{0,6}(\d{1,7})/i);
     if (nro && !tri) { DIB.datos.PADRON = nro[1]; f.padron.value = nro[1]; }
@@ -6167,9 +6337,9 @@ function pintarDibujo() {
   actualizarMedidas();
 }
 
-function salirDibujo() {
+async function salirDibujo() {
   const cambio = DIB.editar ? DIB.pasos.length > 0 : DIB.v.length >= 2;
-  if (cambio && !confirm(DIB.editar ? "¿Salir sin guardar los cambios?" : "¿Salir sin guardar el polígono dibujado?")) return;
+  if (cambio && !(await confirmar(DIB.editar ? "¿Salir sin guardar los cambios?" : "¿Salir sin guardar el polígono dibujado?"))) return;
   const ed = DIB.editar;
   terminarDibujo();
   if (ed) abrirAgri(DIB.destino === "padron" ? "padr" : "tri", ed.id);
@@ -6187,7 +6357,7 @@ async function guardarDibujo(ev) {
     const n = f.padron.value.trim();
     if (n && !/^\d{1,9}$/.test(n)) { f.padron.focus(); return mal("El número de padrón tiene que ser un número entero, sin puntos."); }
     if (n) datos.PADRON = n;
-    if (n && S.datos.padr.some((p) => String(p.padron) === n && p.id !== DIB.editar?.id) && !confirm(`Ya hay un padrón ${n}. ¿Lo guardo igual?`)) return;
+    if (n && S.datos.padr.some((p) => String(p.padron) === n && p.id !== DIB.editar?.id) && !(await confirmar(`Ya hay un padrón ${n}. ¿Lo guardo igual?`))) return;
     if (DIB.editar) datos.PADRON = n; // al editar, vacío borra el número
   }
   if (DIB.editar && DIB.destino === "triangulo") datos["CÓDIGO"] = f.codigo.value.trim();
@@ -6212,7 +6382,7 @@ async function guardarDibujo(ev) {
 async function aceptarEdicion(datos, b, mal) {
   const ed = DIB.editar, destino = DIB.destino, admin = !!S.perfil?.admin;
   const md = medidasDe(DIB.v);
-  if (!confirm(`¿Aceptar los cambios de ${ed.nombre}? Queda con ${DIB.v.length} vértices y ${areaTxt(md.area)}. Se cambia para todos (web, QGIS y QField)${admin ? "" : "; queda anotado en el historial"}.`)) return;
+  if (!(await confirmar(`¿Aceptar los cambios de ${ed.nombre}? Queda con ${DIB.v.length} vértices y ${areaTxt(md.area)}. Se cambia para todos (web, QGIS y QField)${admin ? "" : "; queda anotado en el historial"}.`))) return;
   const texto = b.textContent;
   b.disabled = true; b.textContent = "Guardando…";
   try {
@@ -6589,7 +6759,7 @@ function empezarMedida() {
     <div class="medida-botones">
       <button type="button" class="boton boton-chico" id="med-deshacer">Deshacer</button>
       <button type="button" class="boton boton-chico" id="med-borrar">Borrar</button>
-      <button type="button" class="cerrar" id="med-cerrar" aria-label="Terminar de medir" title="Terminar de medir">✕</button>
+      <button type="button" class="cerrar" id="med-cerrar" aria-label="Terminar de medir" title="Terminar de medir">${ICO_CERRAR}</button>
     </div>`;
   $(".mapa-zona").appendChild(caja);
   MED.caja = caja;
@@ -6664,7 +6834,7 @@ iniciar();
 const MED_TIPO = {
   verticalidad_monopolo: { titulo: "Verticalidad", estructura: "monopolo" },
   verticalidad_mastil: { titulo: "Verticalidad", estructura: "mastil" },
-  tension_riendas: { titulo: "Tensión de riendas", estructura: "mastil" },
+  tension_riendas: { titulo: "Tensiones", estructura: "mastil" },
 };
 // lugares que tiene cada planilla (si un perfil tiene más, el Excel muestra solo estos)
 // nombres sugeridos para los niveles del mástil (se puede escribir otro)
@@ -7305,13 +7475,13 @@ async function abrirObjetos(o) {
         <span><b>${x.estado === "propuesto" ? "Instalar" : "Retirar"}</b> ${desc(x)} <span class="med-chip">${esc(x.empresa)}</span><br><small>Propuesto por ${esc(x.propuesto_por || "—")}${x.propuesto ? `, ${fechaHora(x.propuesto)}` : ""}${x.nota ? ` · ${esc(x.nota)}` : ""}</small></span>
         <span class="ob-botones">${oficina ? `<button type="button" class="boton boton-chico boton-primario" data-resolver="${x.id}:1">Aprobar</button><button type="button" class="boton boton-chico" data-resolver="${x.id}:0">Rechazar</button>`
           : x.estado === "propuesto" && x.propuesto_por === yo ? `<button type="button" class="boton boton-chico" data-retirar="${x.id}">Cancelar</button>` : '<small class="nota">esperando a la oficina</small>'}</span></li>`).join("")}</ul>` : ""}
-      <div class="ob-titulo-inst"><h3>Instalados</h3><button type="button" class="boton boton-primario boton-chico" id="ob-abrir-form">${oficina ? "+ Cargar objeto" : "+ Proponer objeto"}</button></div>
+      <div class="ob-titulo-inst"><h3>Instalados</h3><button type="button" class="boton boton-primario boton-chico" id="ob-abrir-form">${oficina ? "+ Agregar objeto" : "+ Proponer objeto"}</button></div>
       ${instalados.length ? porEmpresa(instalados).map(([emp, l]) => `<h4 class="ob-empresa">${esc(emp)} <small>${esAntel(emp) || /^sin empresa$/i.test(emp) ? "" : "cositio"}</small></h4>
         <div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-obj"><thead><tr><th>Altura (m)</th><th>Objeto</th><th>Cant.</th><th>Peso unit.</th><th>Peso total</th><th>Cargado por</th><th></th></tr></thead>
         <tbody>${[...l].sort((a, b) => (Number(b.altura) || 0) - (Number(a.altura) || 0)).map(filaInst).join("")}</tbody></table></div>`).join("")
         : `<p class="nota">Todavía no hay objetos cargados en esta estructura.</p>`}
       <div class="ob-modal" id="ob-modal" ${C.formAbierto ? "" : "hidden"}><div class="ob-dialogo" role="dialog" aria-modal="true" aria-labelledby="ob-titulo">
-      <div class="ob-dialogo-barra"><h3 id="ob-titulo">${C.editando ? `Editar: ${esc(C.editando.nombre)}` : oficina ? "Cargar objeto" : `Proponer instalar un objeto de ${esc(propia)}`}</h3><button type="button" class="boton boton-chico" id="ob-cerrar-form" aria-label="Cerrar">✕</button></div>
+      <div class="ob-dialogo-barra"><h3 id="ob-titulo">${C.editando ? `Editar: ${esc(C.editando.nombre)}` : oficina ? "Agregar objeto" : `Proponer instalar un objeto de ${esc(propia)}`}</h3><button type="button" class="boton boton-chico" id="ob-cerrar-form" aria-label="Cerrar">${ICO_CERRAR}</button></div>
       <form class="form ob-form" id="ob-form" novalidate>
         <div class="dos"><label>Empresa<select name="empresa" ${oficina ? "" : "disabled"}>${(oficina ? ["", ...empresas] : [propia]).map((e) => `<option value="${esc(e)}" ${e === C.empresa ? "selected" : ""}>${esc(e) || "— elegí —"}</option>`).join("")}</select></label>
         <label>Tipo<select name="tipo"><option value="">${tipos.length ? "— todos —" : "—"}</option>${tipos.map((t) => `<option ${t === C.tipo ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
@@ -7394,13 +7564,13 @@ async function abrirObjetos(o) {
       const x = objs.find((y) => String(y.id) === b.dataset.retirar);
       const pregunta = x.estado === "propuesto" ? `¿Cancelar tu propuesta de instalar ${x.nombre}?`
         : oficina ? `¿Retirar ${x.cantidad} × ${x.nombre} (${x.empresa})? Queda en el registro.` : `¿Proponer retirar ${x.cantidad} × ${x.nombre}? La oficina lo tiene que aprobar.`;
-      if (!confirm(pregunta)) return;
+      if (!(await confirmar(pregunta))) return;
       try { await S.api.objetoRetirar(x.id); aviso(x.estado === "propuesto" ? "Propuesta cancelada" : oficina ? "Retirado" : "Retiro propuesto"); abrirObjetos(o); }
       catch (e) { aviso(e.message, true, 8000); }
     }));
     p.querySelectorAll("[data-resolver]").forEach((b) => (b.onclick = async () => {
       const [id, ap] = b.dataset.resolver.split(":"), x = objs.find((y) => String(y.id) === id), aprobar = ap === "1";
-      const nota = aprobar ? "" : prompt("Motivo del rechazo (opcional):") ?? null;
+      const nota = aprobar ? "" : (await pedirTexto("Motivo del rechazo (opcional):")) ?? null;
       if (nota === null) return;
       try { await S.api.objetoResolver(x.id, aprobar, nota); aviso(aprobar ? "Propuesta aprobada" : "Propuesta rechazada"); abrirObjetos(o); }
       catch (e) { aviso(e.message, true, 8000); }
@@ -7520,7 +7690,7 @@ async function abrirObjetos(o) {
 // catálogo de objetos (Ajustes): cualquier editor agrega, cambia o elimina; queda registrado quién
 async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: "" }) {
   const p = pantallaMedicion(), puede = editorObra() || editorMant();
-  p.innerHTML = `${barraMed("Catálogo de objetos", "Volver", puede ? `<button class="boton boton-primario boton-chico" type="button" id="cat-nuevo">+ Nuevo</button>` : "")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
+  p.innerHTML = `${barraMed("Catálogo de objetos", "Volver", puede ? `<button class="boton boton-primario boton-chico" type="button" id="cat-nuevo">+ Nuevo objeto</button>` : "")}<div class="med-cuerpo"><p class="nota">Cargando…</p></div>`;
   p.querySelector("[data-volver]").onclick = volver;
   let cat, reg = [];
   try { [cat, reg] = await Promise.all([S.api.catalogo(), S.api.registroCatalogo().catch(() => []), cargarEmpresas()]); }
@@ -7554,24 +7724,24 @@ async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: ""
     q("#cat-f-tipo").onchange = (e) => { F.tipo = e.target.value; pintar(); };
     q("#cat-f-txt").oninput = (e) => { F.texto = e.target.value; const pos = e.target.selectionStart; pintar(); const i = q("#cat-f-txt"); i.focus(); i.setSelectionRange(pos, pos); };
     const empresaHecho = async (fn, msj) => { try { await fn(); aviso(msj); F.verEmpresas = true; abrirCatalogo(volver, F); } catch (e) { aviso(e.message === "FALTA_PARTE57" ? "Para editar las empresas falta actualizar la base (db/esquema.sql)." : e.message, true, 9000); } };
-    p.querySelectorAll("[data-emp-renombrar]").forEach((b) => (b.onclick = () => {
-      const viejo = b.dataset.empRenombrar, nuevo = prompt(`Nuevo nombre para ${viejo}:`, viejo)?.trim();
+    p.querySelectorAll("[data-emp-renombrar]").forEach((b) => (b.onclick = async () => {
+      const viejo = b.dataset.empRenombrar, nuevo = (await pedirTexto(`Nuevo nombre para ${viejo}:`, viejo))?.trim();
       if (!nuevo || nuevo === viejo) return;
       const existe = EMPRESAS.find((e) => e.nombre.toUpperCase() === nuevo.toUpperCase() && e.nombre !== viejo);
-      if (existe && !confirm(`Ya existe ${existe.nombre}. ¿Unir ${viejo} con ${existe.nombre}? Los objetos del catálogo y los instalados pasan a ${existe.nombre}.`)) return;
+      if (existe && !(await confirmar(`Ya existe ${existe.nombre}. ¿Unir ${viejo} con ${existe.nombre}? Los objetos del catálogo y los instalados pasan a ${existe.nombre}.`))) return;
       empresaHecho(() => S.api.empresaGuardar(viejo, nuevo), existe ? `${viejo} unida con ${existe.nombre}` : `${viejo} ahora se llama ${nuevo}`);
     }));
-    p.querySelectorAll("[data-emp-propia]").forEach((b) => (b.onclick = () => {
+    p.querySelectorAll("[data-emp-propia]").forEach((b) => (b.onclick = async () => {
       const n = b.dataset.empPropia;
-      if (!confirm(`¿Hacer de ${n} la empresa propia? Desde afuera de la oficina se van a poder proponer objetos de ${n} (y ya no de ${empresaPropia()}).`)) return;
+      if (!(await confirmar(`¿Hacer de ${n} la empresa propia? Desde afuera de la oficina se van a poder proponer objetos de ${n} (y ya no de ${empresaPropia()}).`))) return;
       empresaHecho(() => S.api.empresaGuardar(n, n, true), `${n} es ahora la empresa propia`);
     }));
-    p.querySelectorAll("[data-emp-borrar]").forEach((b) => (b.onclick = () => {
+    p.querySelectorAll("[data-emp-borrar]").forEach((b) => (b.onclick = async () => {
       const n = b.dataset.empBorrar;
-      if (confirm(`¿Eliminar la empresa ${n}?`)) empresaHecho(() => S.api.empresaBorrar(n), `${n} eliminada`);
+      if ((await confirmar(`¿Eliminar la empresa ${n}?`))) empresaHecho(() => S.api.empresaBorrar(n), `${n} eliminada`);
     }));
-    $("#cat-emp-nueva", p)?.addEventListener("click", () => {
-      const n = prompt("Nombre de la empresa nueva:")?.trim();
+    $("#cat-emp-nueva", p)?.addEventListener("click", async () => {
+      const n = (await pedirTexto("Nombre de la empresa nueva:"))?.trim();
       if (n) empresaHecho(() => S.api.empresaGuardar(null, n), `${n} agregada`);
     });
     p.querySelectorAll("[data-cat-obj]").forEach((b) => (b.onclick = () => editarObjetoCatalogo(cat.find((c) => String(c.id) === b.dataset.catObj), empresas, () => abrirCatalogo(volver, F))));
@@ -7583,7 +7753,7 @@ async function abrirCatalogo(volver, filtro = { empresa: "", tipo: "", texto: ""
 function editarObjetoCatalogo(c, empresas, volver) {
   const p = pantallaMedicion(), nuevo = !c.id, elegidas = new Set(empresasDe(c));
   const campo = (k, t, extra = "") => `<label>${t}<input name="${k}" value="${esc(c[k] ?? "")}" autocomplete="off" ${extra}></label>`;
-  p.innerHTML = `${barraMed(nuevo ? "Objeto nuevo" : esc(c.nombre), "Catálogo", `<button class="boton boton-primario boton-chico" type="button" id="cat-guardar">Guardar</button>`)}
+  p.innerHTML = `${barraMed(nuevo ? "Nuevo objeto" : esc(c.nombre), "Catálogo", `<button class="boton boton-primario boton-chico" type="button" id="cat-guardar">Guardar</button>`)}
     <div class="med-cuerpo"><form class="form" id="cat-form" novalidate>
       <fieldset class="cat-empresas"><legend>Empresas que lo usan</legend>
         ${empresas.map((e) => `<label class="check"><input type="checkbox" name="emp" value="${esc(e)}" ${elegidas.has(e) ? "checked" : ""}> ${esc(e)}</label>`).join("")}
@@ -7621,7 +7791,7 @@ function editarObjetoCatalogo(c, empresas, volver) {
     }
   };
   $("#cat-borrar", p)?.addEventListener("click", async () => {
-    if (!confirm(`¿Eliminar «${c.nombre}» del catálogo? Los objetos ya instalados no cambian, y queda registrado quién lo eliminó.`)) return;
+    if (!(await confirmar(`¿Eliminar «${c.nombre}» del catálogo? Los objetos ya instalados no cambian, y queda registrado quién lo eliminó.`))) return;
     try { await S.api.catalogoEliminar(c.id); aviso("Eliminado del catálogo"); volver(); } catch (e) { aviso(e.message, true); }
   });
 }
@@ -7666,8 +7836,7 @@ function cerrarMedicion() {
   MD.revisarHerramientas?.();
   if (S.modo === "mant" && S.api && navigator.onLine) refrescarMant();   // la próxima medición pudo cambiar
 }
-const barraMed = (titulo, volver, extra = "") => `<header class="med-barra"><button class="boton boton-chico" type="button" data-volver>‹ ${volver}</button>
-  <h2>${titulo}</h2>${extra}</header>`;
+const barraMed = (titulo, volver, extra = "") => barraPagina(titulo, extra).replace('class="boton boton-chico volver" data-volver>', `class="boton boton-chico volver" data-volver title="Volver${volver && volver !== "Volver" ? " a " + volver : ""}">`);
 
 // Lista de mediciones de la estructura (con los borradores y las que esperan señal)
 async function abrirMediciones(o, tipo) {
@@ -7777,13 +7946,13 @@ function pintarMedicion() {
     <nav class="med-pestanas" role="tablist">${pest.map(([c, t]) => `<button type="button" role="tab" data-pest="${c}" aria-selected="${k === c}">${t}</button>`).join("")}</nav>
     <div class="med-cuerpo" id="med-cuerpo">${cuerpo}</div>
     <footer class="med-pie" id="med-pie">${pieHtml(m, r)}</footer>`;
-  p.querySelector("[data-volver]").onclick = () => {
-    if (MD.original && m.cambiado && !confirm("Hay cambios sin guardar en esta medición. ¿Descartarlos?")) return;
+  p.querySelector("[data-volver]").onclick = async () => {
+    if (MD.original && m.cambiado && !(await confirmar("Hay cambios sin guardar en esta medición. ¿Descartarlos?"))) return;
     guardarBorrador(); MD.m = null; MD.original = null; MD.editando = false; abrirMediciones(o, m.tipo);
   };
   $("#med-editar")?.addEventListener("click", () => { MD.original = structuredClone(m); MD.editando = true; pintarMedicion(); aviso("Editando: los cambios se guardan con «Guardar»"); });
-  $("#med-cancelar")?.addEventListener("click", () => {
-    if (m.cambiado && !confirm("¿Descartar los cambios?")) return;
+  $("#med-cancelar")?.addEventListener("click", async () => {
+    if (m.cambiado && !(await confirmar("¿Descartar los cambios?"))) return;
     MD.m = MD.original; MD.original = null; MD.editando = false; quitarBorrador(m.id); pintarMedicion();
   });
   p.querySelectorAll("[data-pest]").forEach((b) => (b.onclick = () => { MD.pestana = b.dataset.pest; pintarMedicion(); }));
@@ -7993,7 +8162,7 @@ function nivelesHtml(k, d, r, puede) {
         <p class="med-desp" data-desp="${i}">${resNivel(r.filas[i])}</p>
       </section>`;
     }).join("")}</div>
-    ${k < 2 ? `<button type="button" class="boton med-seguir" data-pest="lado${k + 1}">Seguir con el anclaje ${ANCLAJES_V[k + 1]} ›</button>` : `<button type="button" class="boton med-seguir" data-pest="resultado">Ver el resultado ›</button>`}`;
+    ${k < 2 ? `<button type="button" class="boton med-seguir" data-pest="lado${k + 1}">Seguir con el anclaje ${ANCLAJES_V[k + 1]} <svg class="ico-nav" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></button>` : `<button type="button" class="boton med-seguir" data-pest="resultado">Ver el resultado ›</button>`}`;
 }
 const resNivel = (f) => (f.falta ? "Desplome: — (faltan lados)" : `d ${numero(f.d, 1)} cm · giro <b>${f.a != null ? numero(f.a, 2) + "°" : "—"}</b> · x ${numero(f.x, 1)} · y ${numero(f.y, 1)} · desplome <b>${numero(f.r, 1)} cm</b>`);
 function resultadoMastilHtml(r) {
@@ -8081,7 +8250,7 @@ function tablaFilas(clave, filas, cols, dis, max) {
   const tope = max || MAX_FILAS[clave === "tramos" ? "monopolo" : clave === "niveles" ? "mastil" : "riendas"];
   return `<table class="med-geo" data-tabla="${clave}"><thead><tr>${cols.map(([, t]) => `<th>${t}</th>`).join("")}<th></th></tr></thead><tbody>
     ${filas.map((f, i) => `<tr>${cols.map(([k, t, tipo]) => `<td><input ${tipo === "lista" ? 'list="lista-niveles" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="${clave}:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`).join("")}
-      <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="${clave}:${i}" aria-label="Quitar la fila ${i + 1}" ${filas.length <= 1 && clave !== "empalmes" ? "disabled" : ""}>✕</button>`}</td></tr>`).join("")}
+      <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="${clave}:${i}" aria-label="Quitar la fila ${i + 1}" ${filas.length <= 1 && clave !== "empalmes" ? "disabled" : ""}>${ICO_CERRAR}</button>`}</td></tr>`).join("")}
   </tbody></table>${cols.some((c) => c[2] === "lista") ? `<datalist id="lista-niveles">${nombresNivel(filas).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}${dis ? "" : `<button type="button" class="boton boton-chico" data-agregar="${clave}" ${filas.length >= tope ? "disabled" : ""}>+ Agregar fila</button>${filas.length >= tope ? ` <span class="nota">(la planilla no tiene más lugar)</span>` : ""}`}`;
 }
 // agregar o quitar filas en la medición (tramos, niveles o riendas) manteniendo las lecturas a la par
@@ -8233,9 +8402,9 @@ function enlazarMedicion(p, m) {
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
     cambiarFilas(m, b.dataset.agregar, "agregar"); m.cambiado = true; guardarBorrador(); pintarMedicion(); enfocarFilaNueva($("#medicion"), b.dataset.agregar);
   }));
-  p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => {
+  p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = async () => {
     const [clave, i] = b.dataset.quitar.split(":");
-    if (!confirm("¿Quitar esta fila? Se borran también sus lecturas.")) return;
+    if (!(await confirmar("¿Quitar esta fila? Se borran también sus lecturas."))) return;
     cambiarFilas(m, clave, "quitar", Number(i)); m.cambiado = true; guardarBorrador(); pintarMedicion();
   }));
   $("#med-perfil")?.addEventListener("change", async (e) => {
@@ -8290,7 +8459,7 @@ function mantenerParaMenu(el, opciones) {
 
 // Borra una medición: de la base (si ya se había subido), de los pendientes sin señal y del borrador del dispositivo
 async function borrarMedicion(m) {
-  if (!m || !confirm(`¿Borrar la medición del ${fecha(String(m.fecha).slice(0, 10))}? No se puede deshacer.`)) return false;
+  if (!m || !(await confirmar(`¿Borrar la medición del ${fecha(String(m.fecha).slice(0, 10))}? No se puede deshacer.`))) return false;
   try {
     // ¿ya está en la base? Las que vienen de la base traen autor; las recién guardadas en esta sesión, «creado».
     // Las guardadas sin señal (todavía en pendientes) no se subieron: alcanza con sacarlas de la cola.
@@ -8329,7 +8498,7 @@ async function abrirPerfiles(tipoEst, volver) {
   const p = pantallaMedicion();
   p.innerHTML = `${barraMed("Perfiles de modelos", "Volver")}
     <div class="med-cuerpo"><p class="nota">Cada perfil es un modelo de estructura (marca y altura) con los datos de su planilla. Al cargar una medición se elige el perfil y después se ajustan los datos del sitio.</p>
-      ${editorObra() || editorMant() ? `<div class="dos"><button class="boton boton-primario" type="button" data-nuevo="monopolo">+ Perfil de monopolo</button><button class="boton boton-primario" type="button" data-nuevo="mastil">+ Perfil de mástil</button></div>` : ""}
+      ${editorObra() || editorMant() ? `<div class="dos"><button class="boton boton-primario" type="button" data-nuevo="monopolo">+ Nuevo perfil de monopolo</button><button class="boton boton-primario" type="button" data-nuevo="mastil">+ Nuevo perfil de mástil</button></div>` : ""}
       <ul class="med-lista" id="perfiles-lista"><li class="nota">Cargando…</li></ul></div>`;
   p.querySelector("[data-volver]").onclick = volver;
   const perfiles = await cargarPerfiles(true);
@@ -8380,7 +8549,7 @@ const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], [
 function tablaCargas(filas, dis, vacio = "Todavía no tiene cargas previstas.") {
   const antenas = [...new Set([...ANTENAS_ART, ...(MD.perfiles || []).flatMap((p) => (p.datos?.cargas || []).map((c) => String(c.antena || "").trim())), ...filas.map((c) => String(c.antena || "").trim())].filter(Boolean))];
   const cuerpo = filas.length ? filas.map((f, i) => `<tr>${COLS_CARGAS.map(([k, t, tipo]) => `<td><input ${tipo === "antena" ? 'list="lista-antenas" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="cargas:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`).join("")}
-      <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="cargas:${i}" aria-label="Quitar la carga ${i + 1}">✕</button>`}</td></tr>`).join("")
+      <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="cargas:${i}" aria-label="Quitar la carga ${i + 1}">${ICO_CERRAR}</button>`}</td></tr>`).join("")
     : `<tr><td colspan="${COLS_CARGAS.length + 1}" class="nota">${vacio}</td></tr>`;
   return `<div class="med-cargas-caja"><table class="med-geo med-cargas" data-tabla="cargas"><thead><tr>${COLS_CARGAS.map(([, t]) => `<th>${t}</th>`).join("")}<th></th></tr></thead><tbody>${cuerpo}</tbody></table></div>
     <datalist id="lista-antenas">${antenas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
@@ -8405,7 +8574,7 @@ function editarPerfil(pf, volver) {
   }
   const vista = `perfil:${pf.id}`, y = guardarScroll(p, vista);
   const campo = (k, t, extra = "") => `<label>${t}<input data-pd="${k}" value="${esc(d[k] ?? "")}" ${dis} ${extra}></label>`;
-  p.innerHTML = `${barraMed(pf.nuevo ? "Perfil nuevo" : esc(pf.nombre), "Perfiles", puede ? `<button class="boton boton-primario boton-chico" type="button" id="pf-guardar">Guardar</button>` : "")}
+  p.innerHTML = `${barraMed(pf.nuevo ? "Nuevo perfil" : esc(pf.nombre), "Perfiles", puede ? `<button class="boton boton-primario boton-chico" type="button" id="pf-guardar">Guardar</button>` : "")}
     <div class="med-cuerpo"><div class="form med-datos">
       <label>Nombre<input id="pf-nombre" value="${esc(pf.nombre)}" placeholder="Ej. Mástil 100 m" ${dis}></label>
       <p class="nota">Planilla: <b>${pf.tipo === "monopolo" ? "verticalidad de monopolo" : "mástil (verticalidad y tensión de riendas)"}</b></p>
@@ -8451,7 +8620,7 @@ function editarPerfil(pf, volver) {
   p.querySelectorAll("[data-quitar]").forEach((b) => (b.onclick = () => { const [c, n] = b.dataset.quitar.split(":"); d[c].splice(Number(n), 1); editarPerfil(pf, volver); }));
   $("#pf-duplicar")?.addEventListener("click", () => editarPerfil({ ...structuredClone(pf), id: nuevoId(), nombre: `${pf.nombre} (copia)`, nuevo: true }, volver));
   $("#pf-borrar")?.addEventListener("click", async () => {
-    if (!confirm(`¿Borrar el perfil «${pf.nombre}»? Las mediciones ya hechas no cambian.`)) return;
+    if (!(await confirmar(`¿Borrar el perfil «${pf.nombre}»? Las mediciones ya hechas no cambian.`))) return;
     try { await S.api.borrarPerfil(pf.id); await cargarPerfiles(true); aviso("Perfil borrado"); volver(); } catch (e) { aviso(e.message, true); }
   });
   $("#pf-guardar")?.addEventListener("click", async () => {
