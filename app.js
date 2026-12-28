@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-02";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-03";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -235,6 +235,36 @@ function pedirTexto(pregunta, valor = "", op = {}) {
   const k = t.indexOf("\n");
   return dialogoBase(k > 0 ? t.slice(0, k) : t, k > 0 ? t.slice(k + 1).trim() : "", { si: op.si || "Aceptar", campo: { valor, largo: op.largo, etiqueta: op.etiqueta } });
 }
+
+// ------------------------------------------------------------ modo sol (pantalla clara para el aire libre)
+const CLAVE_TEMA = "obras-oici-tema-v1";
+const CLARO_SISTEMA = matchMedia("(prefers-color-scheme: light)");
+const temaElegido = () => { try { return localStorage.getItem(CLAVE_TEMA) || "oscuro"; } catch { return "oscuro"; } };
+const conSol = () => document.documentElement.classList.contains("sol");
+function aplicarTema(t = temaElegido()) {
+  try { localStorage.setItem(CLAVE_TEMA, t); } catch {}
+  const sol = t === "sol" || (t === "auto" && CLARO_SISTEMA.matches);
+  document.documentElement.classList.toggle("sol", sol);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sol ? "#F0F0F0" : "#1A1A1A");
+  const b = document.getElementById("boton-sol");
+  if (b) { b.setAttribute("aria-pressed", String(sol)); b.title = sol ? "Volver a la pantalla oscura" : "Modo sol: pantalla clara y letra más grande para usar al aire libre"; }
+  document.querySelectorAll('input[name="tema"]').forEach((r) => (r.checked = r.value === t));
+  // el mapa: en modo sol, fondo Claro; al salir, vuelve el que estaba
+  try {
+    if (S.mapa && S.base) {
+      // el fondo que había antes del modo sol se recuerda en el dispositivo (sobrevive a recargar la página)
+      const CL = "obras-oici-base-antes-sol";
+      if (sol && S.baseNombre !== "Claro" && S.baseNombre !== "Satélite") { localStorage.setItem(CL, S.baseNombre); cambiarBase("Claro"); }
+      else if (!sol) { const antes = localStorage.getItem(CL); localStorage.removeItem(CL); if (antes && S.baseNombre === "Claro" && S.base[antes]) cambiarBase(antes); }
+    }
+  } catch {}   // todavía no hay mapa: se aplica al prepararlo
+}
+CLARO_SISTEMA.addEventListener?.("change", () => { if (temaElegido() === "auto") aplicarTema("auto"); });
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("#boton-sol")) aplicarTema(conSol() ? "oscuro" : "sol");
+});
+document.addEventListener("change", (e) => { if (e.target.name === "tema" && e.target.type === "radio") aplicarTema(e.target.value); });
+aplicarTema();
 
 // ------------------------------------------------------------ fechas siempre dd/mm/aaaa
 // El campo de fecha del navegador muestra el formato del sistema (mm/dd/aaaa en uno en inglés). Cada
@@ -1079,11 +1109,12 @@ async function abrirFichaMant(id) {
   const m = S.marcadores.get(`mant:${id}`);
   if (nueva && m && window.innerWidth > 760) S.mapa.panTo(m.getLatLng());
   try {
-    const [notas, hechos] = await conTiempo(Promise.all([
+    const [notas, hechos, meds] = await conTiempo(Promise.all([
       S.api.cuaderno("estructura", id),
-      S.api.mantenimientos(id).catch((e) => { if (e.message === "FALTA_PARTE46") return "falta"; throw e; })]), 20000);
+      S.api.mantenimientos(id).catch((e) => { if (e.message === "FALTA_PARTE46") return "falta"; throw e; }),
+      S.api.mediciones(id).catch(() => null)]), 20000);
     if (S.abierta?.tipo !== "mant" || S.abierta.id !== id) return;
-    S.fm = { id, notas: (notas || []).filter((n) => n.origen === "mantenimiento"), hechos };
+    S.fm = { id, notas: (notas || []).filter((n) => n.origen === "mantenimiento"), hechos, meds };
     const viva = (S.datos.mant || []).find((x) => x.id === id) || o;
     const alto = $("#ficha").scrollTop, borrador = $("#form-nota textarea")?.value;
     pintarFichaMant(viva);
@@ -1092,11 +1123,31 @@ async function abrirFichaMant(id) {
   } catch (e) { if (!sinRed(e)) aviso(e.message, true); }
 }
 
+// Requisitos para marcar una inspección (sql/parte67): desde la inspección anterior (o la RD) hasta la fecha que se marca,
+// una entrada en el cuaderno de mantenimiento, la verticalidad y, en los mástiles, las tensiones (mediciones de mantenimiento).
+function requisitosInspeccion(o, fechaIso, hechos, notas, meds) {
+  const f10 = (v) => (v ? String(v).slice(0, 10) : "");
+  const lista = Array.isArray(hechos) ? hechos : [];
+  const ant = lista.map((h) => f10(h.fecha)).filter((f) => f < fechaIso).sort().pop();
+  const desde = ant ? new Date(new Date(ant + "T12:00:00").getTime() + 864e5).toISOString().slice(0, 10) : (f10(o.fecha_rd) || null);
+  const enRango = (f) => { f = f10(f); return !!f && f <= fechaIso && (!desde || f >= desde); };
+  const mastil = tipoEstructura(o) === "mastil";
+  const med = (re) => (meds || []).some((m) => m.origen === "mantenimiento" && re.test(m.tipo) && enRango(m.fecha));
+  const items = [
+    { k: "cuaderno", t: "Entrada en el cuaderno de mantenimiento", ok: (notas || []).some((n) => n.origen === "mantenimiento" && enRango(n.fecha)), accion: "Agregar" },
+    { k: "vert", t: "Medición de verticalidad", ok: med(/^verticalidad_/), accion: "Medir", tipo: mastil ? "verticalidad_mastil" : "verticalidad_monopolo" },
+    ...(mastil ? [{ k: "tens", t: "Medición de tensiones", ok: med(/^tension_riendas$/), accion: "Medir", tipo: "tension_riendas" }] : []),
+  ];
+  return { desde, items, completo: items.every((x) => x.ok), cargando: notas == null || meds == null || !Array.isArray(hechos) };
+}
+const ICO_OK = '<svg class="req-ico ok" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg>';
+const ICO_FALTA = '<svg class="req-ico falta" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
+
 function pintarFichaMant(o) {
   const cat = categoriaMant(o), c = CAT[cat], d = diasAProxima(o);
   const detalle = d == null ? "falta la fecha de recepción definitiva" : d < 0 ? `vencida hace ${-d} día${d === -1 ? "" : "s"}` : d === 0 ? "toca hoy" : `faltan ${d} día${d === 1 ? "" : "s"}`;
   const puedeMant = editorMant(), puedeDatos = editorMant() || editorObra();
-  const { notas, hechos } = S.fm?.id === o.id ? S.fm : { notas: null, hechos: null };
+  const { notas, hechos, meds } = S.fm?.id === o.id ? S.fm : { notas: null, hechos: null, meds: null };
   const f10 = (v) => (v ? String(v).slice(0, 10) : "");
   // hitos de mantenimiento: la RD, los realizados (los 3 últimos a la vista) y el próximo (calculado, no se guarda)
   const lista = Array.isArray(hechos) ? hechos : [];
@@ -1107,10 +1158,18 @@ function pintarFichaMant(o) {
       <span class="fecha-hecho">${fecha(f10(h.fecha))}</span></div>`;
   const toca = cat === "m_vencida" || cat === "m_pronto";
   const proximo = !o.proxima_medicion ? ""
-    : toca ? `<div class="hito mant-proximo${cat === "m_vencida" ? " vencido" : ""}" id="mant-proximo">
-        <input type="checkbox" ${puedeMant ? "" : "disabled"} aria-label="Confirmar inspección ${n + 1}">
+    : toca ? (() => {
+      const rq = requisitosInspeccion(o, hoy(), hechos, notas, meds);
+      const listo = !rq.cargando && rq.completo;
+      return `<div class="hito mant-proximo${cat === "m_vencida" ? " vencido" : ""}" id="mant-proximo">
+        <input type="checkbox" ${puedeMant && listo ? "" : "disabled"} aria-label="Confirmar inspección ${n + 1}" ${listo ? "" : 'title="Falta lo necesario para marcarla"'}>
         <span class="nom">Inspección ${n + 1}</span>
-        <span class="pend">${cat === "m_vencida" ? "vencida" : "prevista"} ${fecha(f10(o.proxima_medicion))}</span></div>`
+        <span class="pend">${cat === "m_vencida" ? "vencida" : "prevista"} ${fecha(f10(o.proxima_medicion))}</span></div>
+      <div class="insp-requisitos${listo ? " completo" : ""}" aria-live="polite">
+        <p class="req-titulo">${rq.cargando ? "Revisando lo que se cargó…" : listo ? "Tiene todo lo necesario: ya se puede marcar." : `Para marcarla hace falta${rq.desde ? `, desde el ${fecha(rq.desde)}` : ""}:`}</p>
+        ${rq.cargando ? "" : `<ul>${rq.items.map((x) => `<li class="${x.ok ? "ok" : "falta"}">${x.ok ? ICO_OK : ICO_FALTA}<span>${x.t}</span>${!x.ok && puedeMant ? `<button type="button" class="boton boton-chico" data-req="${x.k}"${x.tipo ? ` data-tipo="${x.tipo}"` : ""}>${x.accion}</button>` : ""}</li>`).join("")}</ul>`}
+      </div>`;
+    })()
     : `<p class="nota mant-siguiente">Próxima inspección: <b>${fecha(f10(o.proxima_medicion))}</b>. Aparece para confirmar 6 meses antes.</p>`;
   const hitos = hechos === "falta" ? `<p class="nota">Para confirmar inspecciones falta preparar la base (sql/parte46_mantenimiento_hitos.sql).</p>`
     : `<div class="hito${o.fecha_rd ? " hecho" : ""}">
@@ -1161,6 +1220,10 @@ function pintarFichaMant(o) {
   enlazarCandado(ficha, "estructura", o, editorObra());
   enlazarHerramientas(ficha, "estructura", o);
   const volver = () => abrirFichaMant(o.id);
+  ficha.querySelectorAll("[data-req]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.req === "cuaderno") ventanaNota({ tipo: "estructura", o, origen: "mantenimiento", volver, placeholder: "Qué se revisó, qué se hizo o qué falta" });
+    else abrirMediciones(o, b.dataset.tipo);
+  }));
   // fecha de RD
   const rd = $("#fecha-rd", ficha);
   // se guarda con la fecha completa, al salir del campo o con Enter
@@ -1180,11 +1243,15 @@ function pintarFichaMant(o) {
     if (!chk.checked) return pintarFichaMant(o);
     px.querySelector(".pend").outerHTML = `<span class="mant-confirmar"><input type="date" value="${hoy()}" max="${hoy()}" aria-label="Fecha en que se hizo">
       <button type="button" class="boton boton-primario boton-chico">Confirmar</button></span>`;
-    const f = px.querySelector("input[type=date]"), b = px.querySelector("button");
+    const f = px.querySelector("input[type=date]"), b = px.querySelector(".mant-confirmar .boton");
     f.focus();
     b.onclick = async () => {
       if (!f.value) return f.focus();
       if (!navigator.onLine) return aviso("Para confirmar el mantenimiento hace falta conexión.", true);
+      if ((Array.isArray(hechos) ? hechos : []).some((h) => f10(h.fecha) === f.value)) return aviso(`Esta estructura ya tiene una inspección el ${fecha(f.value)}.`, true, 7000);
+      const rq = requisitosInspeccion(o, f.value, hechos, notas, meds);
+      if (!rq.cargando && !rq.completo)
+        return aviso(`Para marcarla el ${fecha(f.value)} falta: ${rq.items.filter((x) => !x.ok).map((x) => x.t.toLowerCase()).join(", ")}${rq.desde ? ` (desde el ${fecha(rq.desde)})` : ""}.`, true, 9000);
       b.disabled = true;
       try {
         await S.api.mantRealizado(o.id, f.value, f10(o.proxima_medicion) || null);
@@ -3048,6 +3115,7 @@ function prepararMapa() {
   ponerModo();
   $("#mapa").classList.toggle("fondo-oscuro", S.baseNombre.startsWith("Gris"));
   $("#mapa").classList.toggle("fondo-blanco", S.baseNombre === "Claro");
+  aplicarTema();   // modo sol: fondo Claro
   // Departamentos va de fondo: su panel queda debajo de los símbolos (que van en markerPane, 600).
   const panel = S.mapa.createPane("deptos");
   panel.style.zIndex = 350;

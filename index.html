@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Proyectos y Mantenimiento OICI</title>
   <meta name="theme-color" content="#1A1A1A">
+  <script>try{var t=localStorage.getItem("obras-oici-tema-v1")||"oscuro";if(t==="sol"||(t==="auto"&&matchMedia("(prefers-color-scheme: light)").matches))document.documentElement.classList.add("sol");}catch(e){}</script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2026-12-28-02">
+  <link rel="stylesheet" href="styles.css?v=2026-12-28-03">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 9 29h3l1.6-6h4.8l1.6 6h3L16 3Zm0 8 1.8 9h-3.6L16 11Z' fill='%231B2A35'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -95,6 +96,7 @@
         <button class="boton boton-chico" id="abrir-tabla" type="button" title="Tabla con todos los valores de una capa, como en QGIS; desde ahí se exporta a PDF y Excel">Tabla</button>
         <button class="boton boton-chico boton-nuevo" id="boton-nuevo" hidden title="Agregar un punto: estructura, obra, relevamiento o mojón">+ <span class="palabra-nuevo">Nuevo </span><span class="pal-cap">punto</span></button>
         <button class="boton boton-chico boton-nuevo" id="boton-poligono" hidden title="Agregar un polígono: triángulo o padrón">+ <span class="palabra-nuevo">Nuevo </span><span class="pal-cap">polígono</span></button>
+        <button class="boton boton-chico boton-icono boton-sol" id="boton-sol" type="button" aria-pressed="false" aria-label="Modo sol" title="Modo sol: pantalla clara y letra más grande para usar al aire libre"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></button>
         <button class="boton boton-chico boton-icono" id="recargar" type="button" aria-label="Recargar la página" title="Recargar la página"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M20 4v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
     </header>
@@ -131,6 +133,15 @@
             <div class="aj-lista">
               <button class="aj-fila" type="button" id="mi-do" hidden><svg class="aj-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span class="aj-texto"><b>Mi director de obra</b><small>Las obras que ves con «Mis obras»</small></span><svg class="aj-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
+          </section>
+          <section class="aj-grupo" id="aj-pantalla">
+            <h3>Pantalla</h3>
+            <div class="segmentado tema-opciones" role="radiogroup" aria-label="Pantalla">
+              <label><input type="radio" name="tema" value="oscuro"> Oscura</label>
+              <label><input type="radio" name="tema" value="sol"> Modo sol</label>
+              <label><input type="radio" name="tema" value="auto"> Según el celular</label>
+            </div>
+            <p class="nota tema-nota">Modo sol: fondo blanco, letra negra y más grande, para leer al aire libre. El mapa pasa al fondo Claro.</p>
           </section>
           <section class="aj-grupo" id="aj-admin" hidden>
             <h3>Administración</h3>
@@ -181,6 +192,6 @@
 
   <div class="avisos" id="avisos" aria-live="polite"></div>
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="app.js?v=2026-12-28-02"></script>
+  <script type="module" src="app.js?v=2026-12-28-03"></script>
 </body>
 </html>

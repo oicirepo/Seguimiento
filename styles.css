@@ -1215,3 +1215,114 @@ label > .fecha-caja, .form .fecha-caja, .cn-fila .fecha-caja { display: flex; wi
 /* la tabla ya no tiene la ✕ a la derecha: «Tabla y mapa» / «Solo tabla» va en la fila, como un botón más */
 .tabla-barra, body.tabla-lado .tabla-barra { padding-right: 14px; }
 .tabla-barra .t-modo { position: static; height: auto; }
+/* inspección: lo necesario para marcarla */
+.insp-requisitos { margin: 4px 0 10px 30px; padding: 10px 12px; border: 1px solid var(--linea); border-left: 3px solid var(--ambar, #E8C35A); border-radius: 8px; background: var(--campo); }
+.insp-requisitos.completo { border-left-color: var(--bien); }
+.insp-requisitos .req-titulo { margin: 0 0 6px; font-size: 13px; color: var(--tinta-suave); }
+.insp-requisitos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.insp-requisitos li { display: flex; align-items: center; gap: 8px; font-size: 15px; min-height: 32px; }
+.insp-requisitos li > span { flex: 1; }
+.insp-requisitos li.ok > span { color: var(--tinta-suave); }
+.req-ico { width: 20px; height: 20px; flex: none; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.req-ico.ok { stroke: var(--bien); }
+.req-ico.falta { stroke: var(--tinta-suave); stroke-dasharray: 3 3; }
+
+/* ============================================================ Modo sol
+   Para usar al aire libre: fondo blanco, letra negra y más grande, bordes de 2 px y colores de estado fuertes.
+   Se activa con el botón ☀ de la barra o en Ajustes › Pantalla (también puede seguir el modo claro del celular). */
+html.sol {
+  color-scheme: light;
+  --fondo: #FFFFFF; --papel: #FFFFFF; --superficie: #FFFFFF; --campo: #FFFFFF; --hover: #E4EEF0;
+  --tinta: #000000; --tinta-suave: #262626; --linea: #4A4A4A; --linea-suave: #8F8F8F;
+  --acento: #00515A; --acento-fuerte: #00616C; --acento-claro: #CFE9EC;
+  --error: #B00020; --bien: #0A6B1F; --ambar: #7A5600;
+  --boton-fondo: #FFFFFF; --boton-hover: #E4EEF0; --barra-fondo: #F0F0F0; --boton-fondo-2: #F0F0F0;
+  --elevado: #FFFFFF; --elevado-hover: #E4EEF0;
+  --aviso-bien: #E2F2E6; --aviso-bien-borde: #0A6B1F; --aviso-mal: #FBE3E5; --aviso-mal-borde: #B00020; --aviso-red: #FFF1D1; --aviso-red-borde: #7A5600;
+  --peligro-lleno: #B00020; --peligro-lleno-hover: #8C0019;
+}
+html.sol body { font-size: 17px; font-weight: 500; }
+html.sol .boton, html.sol .lapiz, html.sol .volver, html.sol .cerrar, html.sol .atajo, html.sol .herramienta,
+html.sol input:not([type=checkbox]):not([type=radio]):not([type=range]), html.sol select, html.sol textarea { border-width: 2px !important; border-color: var(--linea) !important; }
+html.sol .boton-primario, html.sol .boton-peligro-lleno { color: #fff !important; font-weight: 700; border-color: transparent !important; }
+html.sol .boton-primario { background: var(--acento-fuerte) !important; }
+html.sol .boton-peligro { color: var(--error); border-color: var(--error) !important; }
+html.sol .boton-nuevo { color: var(--acento) !important; border-color: var(--acento) !important; font-weight: 700; }
+html.sol .codigo, html.sol .fila .cod { color: #000; }
+html.sol .ficha-bloque, html.sol .ficha-cabeza { border-color: #4A4A4A; }
+html.sol .ficha-bloque h2, html.sol .bloque-titulo h2 { font-weight: 700; color: #000; }
+html.sol small, html.sol .nota, html.sol .pend, html.sol .fila .sub, html.sol .fila .eti { color: #262626; }
+html.sol :focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+html.sol input[type=checkbox], html.sol input[type=radio] { accent-color: var(--acento-fuerte); width: 20px; height: 20px; }
+/* barras y menús */
+html.sol .barra, html.sol .med-barra, html.sol .tabla-barra, html.sol .med-pestanas, html.sol .panel-cabeza { background: #F0F0F0 !important; border-color: #4A4A4A !important; }
+html.sol .usuario .boton { border-color: #4A4A4A; }
+html.sol .modo { color: #262626; }
+html.sol .modo[aria-pressed="true"] { background: #000; color: #fff; }
+html.sol .modo:hover:not([aria-pressed="true"]) { background: #E4EEF0; }
+html.sol .candado-menu, html.sol .menu-ctx, html.sol .menu-base, html.sol .sugerencias { background: #fff; color: #000; border: 2px solid #4A4A4A; }
+html.sol .candado-menu button:hover, html.sol .candado-menu button[aria-pressed="true"] { background: #E4EEF0; }
+html.sol .volver:hover, html.sol .cerrar:hover, html.sol .atajo:hover, html.sol .lapiz:hover, html.sol .herramienta:hover { background: #E4EEF0; border-color: #000 !important; }
+html.sol .herramienta { background: #fff; color: #000; }
+html.sol .herramienta svg, html.sol .atajo svg { color: var(--acento); }
+html.sol .etapa-actual small { background: #EFEFEF; color: #000; }
+/* progreso, estados y fechas */
+html.sol .tramo:not(.hecho):not(.actual) { background: #C9C9C9; }
+html.sol .tramo.hecho { opacity: .7; }
+html.sol .tramo.actual { box-shadow: inset 0 0 0 2px #000; }
+html.sol .modo[aria-pressed="true"] .m-oici { color: #CFCFCF; }
+html.sol .atraso-txt, html.sol .dias-atraso, html.sol .fin-previsto.tarde span, html.sol .imp-mal, html.sol .cmp-mal { color: #fff !important; background: #B00020 !important; border-radius: 4px; padding: 0 5px; font-weight: 700; }
+html.sol .fin-previsto.tarde { border-color: #B00020; }
+html.sol .mant-proximo .pend { color: #7A5600; font-weight: 700; }
+html.sol .mant-proximo.vencido .pend { color: #B00020; }
+html.sol .cmp-bien, html.sol .ayuda.hecho { color: #0A6B1F; font-weight: 700; }
+html.sol .etiqueta { background: #CFE9EC; color: #00414A; }
+html.sol .etiqueta-aviso { background: #FFF1D1; color: #5A3F00; }
+html.sol .sin-subir { background: #CFE9EC; color: #00414A; }
+html.sol .estado-datos { background: #fff; color: #000; border: 2px solid #4A4A4A; }
+html.sol .estado-datos[data-modo="sinred"] { background: #FFF1D1; border-color: #7A5600; }
+html.sol .pendientes { background: #CFE9EC; color: #00414A; border-color: #00616C; }
+html.sol .pendientes[data-revisar="1"], html.sol .pend-problema { background: #FBE3E5; color: #8C0019; border-color: #B00020; }
+html.sol .ob-estado { color: #7A5600; }
+html.sol .ob-pendientes li { background: #FFF6E0; border-color: #7A5600; }
+html.sol .med-chip.si, html.sol .med-veredicto.si { background: #E2F2E6; color: #0A6B1F; border-color: #0A6B1F; }
+html.sol .med-chip.no, html.sol .med-veredicto.no { background: #FBE3E5; color: #B00020; border-color: #B00020; }
+html.sol .med-alerta { color: #7A5600; }
+html.sol .med-res td.mal { background: #FBE3E5; }
+html.sol .cuartos button.extra { background: #FBE3E5; }
+html.sol .cuartos button.cero { background: #F0F0F0; }
+html.sol .cuartos button.mas, html.sol .cuartos button.menos { color: #000; }
+/* tabla */
+html.sol .tabla-datos th { background: #EDEDED; color: #000; border-color: #8F8F8F; }
+html.sol .tabla-datos th:hover { background: #E0E0E0; }
+html.sol .tabla-datos td { border-color: #C9C9C9; }
+html.sol .tabla-datos td.editable { background: #F4FAFB; }
+html.sol .tabla-datos tbody tr:hover td { background: #E4EEF0; }
+html.sol .tabla-datos tr.elegida td { background: #CFE9EC; }
+html.sol .tabla-masivo { background: #E4EEF0; border-color: #00616C; }
+html.sol .tabla-import { background: #FFF6E0; border-color: #7A5600; }
+/* avisos, diálogos y visor */
+html.sol .aviso { color: #000; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+html.sol .dlg-conf, html.sol .cn-modal, html.sol .ob-modal, html.sol .modal-fondo { background: rgba(0,0,0,.45); }
+html.sol .dlg-conf-caja, html.sol .cn-dialogo { border: 2px solid #4A4A4A; }
+html.sol .insp-requisitos { background: #FFFBEF; border-color: #4A4A4A; border-left-color: #7A5600; }
+html.sol .insp-requisitos.completo { background: #F1F9F3; border-left-color: #0A6B1F; }
+html.sol .req-ico.falta { stroke: #262626; }
+/* esquemas y mapa */
+html.sol .med-esquema text.t { fill: #000; }
+html.sol .med-esquema text.mas { fill: #00616C; }
+html.sol .esq-obj rect, html.sol .esq-obj path, html.sol .esq-obj circle { fill: #DDE2E6; stroke: #222; }
+html.sol .esq-aro, html.sol .esq-pararrayos { stroke: #333; }
+html.sol .ob-esq-botones .boton { background: rgba(255,255,255,.92); }
+html.sol .leaflet-control-attribution { background: rgba(255,255,255,.85) !important; color: #333 !important; }
+html.sol .leaflet-control-attribution a { color: #00515A !important; }
+html.sol .ayudamemoria { background: #F0F0F0; color: #000; }
+html.sol .muestra-gris { background: #3A3A3A; }
+/* botón ☀ de la barra */
+.boton-sol[aria-pressed="true"] { background: #FFD24A !important; border-color: #7A5600 !important; color: #000 !important; }
+.boton-sol svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+/* Ajustes › Pantalla (no tiene .aj-lista, se muestra siempre) */
+.aj-grupo#aj-pantalla { display: block; }
+#aj-pantalla .segmentado { grid-template-columns: repeat(3, 1fr); margin: 0 16px; }
+#aj-pantalla .tema-nota { margin: 8px 16px 0; font-size: 13px; }
+html.sol .segmentado label:has(input:checked) { background: #000; color: #fff !important; }

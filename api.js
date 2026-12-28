@@ -669,6 +669,17 @@ function crearDemo() {
     async mantRealizado(id, f, prev) {
       await espera();
       if (!f || f > dia(0)) throw new Error("La fecha de la inspección no puede ser futura");
+      if (mantsDemo.some((x) => x.estructura_id === id && x.fecha === f)) throw new Error(`Esta estructura ya tiene una inspección el ${f.split("-").reverse().join("/")}`);
+      // lo mismo que sql/parte67: cuaderno, verticalidad y (mástil) tensiones de mantenimiento desde la inspección anterior o la RD
+      const ant = mantsDemo.filter((x) => x.estructura_id === id && x.fecha < f).map((x) => x.fecha).sort().pop();
+      const desde = ant ? new Date(new Date(ant + "T12:00:00").getTime() + 864e5).toISOString().slice(0, 10) : (rdDemo[id] || null);
+      const en = (x) => { const d = String(x || "").slice(0, 10); return d && d <= f && (!desde || d >= desde); };
+      const mastil = /^M[ÁA]STIL/i.test(est.find((x) => x.id === id)?.estructura || "");
+      const falta = [];
+      if (!cuaderno.some((n) => n.estructura_id === id && n.origen === "mantenimiento" && en(n.fecha))) falta.push("una entrada en el cuaderno de mantenimiento");
+      if (!mediciones.some((m) => m.estructura_id === id && m.origen === "mantenimiento" && /^verticalidad_/.test(m.tipo) && en(m.fecha))) falta.push("la medición de verticalidad");
+      if (mastil && !mediciones.some((m) => m.estructura_id === id && m.origen === "mantenimiento" && m.tipo === "tension_riendas" && en(m.fecha))) falta.push("la medición de tensiones");
+      if (falta.length) throw new Error(`Para marcar la inspección falta ${falta.join(", ")}.`);
       mantsDemo.push({ id: mid++, estructura_id: id, fecha: f, fecha_prevista: prev || null, autor: yo.nombre, autor_id: "demo" });
     },
     async mantDeshacer(mantId) { await espera(); const i = mantsDemo.findIndex((x) => x.id === mantId); if (i >= 0) mantsDemo.splice(i, 1); },
