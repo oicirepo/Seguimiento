@@ -1212,3 +1212,6 @@ label > .fecha-caja, .form .fecha-caja, .cn-fila .fecha-caja { display: flex; wi
 .admin.pagina > .ficha-cabeza.cab-pagina { display: contents; }
 .admin.pagina > .cab-pagina > :not(.barra-pagina) { display: block; max-width: 960px; margin: 12px auto 0 !important; padding: 0 16px !important; box-sizing: border-box; }
 .admin.pagina > .cab-pagina > .barra-pagina { position: sticky; top: 0; }
+/* la tabla ya no tiene la ✕ a la derecha: «Tabla y mapa» / «Solo tabla» va en la fila, como un botón más */
+.tabla-barra, body.tabla-lado .tabla-barra { padding-right: 14px; }
+.tabla-barra .t-modo { position: static; height: auto; }
