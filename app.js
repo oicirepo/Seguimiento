@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-03";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-04";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -1055,20 +1055,48 @@ function ponerModo() {
 function ajustarModos() {
   const barra = $(".barra");
   if (!barra) return;
-  barra.classList.remove("compacta");
+  barra.classList.remove("compacta", "agrupada", "desborda");
   // ¿el último botón de la derecha se sale de la barra?
-  const botones = [...barra.querySelectorAll(".usuario > *")].filter((x) => x.offsetParent);
-  const derecha = Math.max(0, ...botones.map((x) => x.getBoundingClientRect().right));
   const modos = barra.querySelector(".modos");
-  const compacta = derecha > Math.min(barra.getBoundingClientRect().right, innerWidth) - 2 || barra.scrollWidth > barra.clientWidth + 1
-    || (modos && modos.scrollWidth > modos.clientWidth + 1);
-  barra.classList.toggle("compacta", compacta);
+  const seSale = () => {
+    const botones = [...barra.querySelectorAll(".usuario > *")].filter((x) => x.offsetParent);
+    const derecha = Math.max(0, ...botones.map((x) => x.getBoundingClientRect().right));
+    return derecha > Math.min(barra.getBoundingClientRect().right, innerWidth) - 2 || barra.scrollWidth > barra.clientWidth + 1
+      || (modos && modos.scrollWidth > modos.clientWidth + 1);
+  };
+  // si no entra: 1) el selector de sección muestra solo la activa; 2) «+ Nuevo punto» y «+ Nuevo polígono» pasan a un «+»
+  // con menú; 3) si aun así no entra, la fila de botones se puede deslizar con el dedo
+  const hayNuevos = ["#boton-nuevo", "#boton-poligono"].some((q) => !barra.querySelector(q)?.hidden);
+  barra.querySelector(".menu-mas-caja").hidden = !hayNuevos;
+  if (seSale()) barra.classList.add("compacta");
+  if (hayNuevos && seSale()) barra.classList.add("agrupada");
+  if (seSale()) barra.classList.add("desborda");
+  const compacta = barra.classList.contains("compacta");
   document.querySelectorAll("[data-modo-app]").forEach((b) => {
     const activo = b.dataset.modoApp === S.modo, otro = S.modo === "mant" ? "Proyectos" : "Mantenimiento";
     b.title = activo ? (compacta ? `Tocá para pasar a ${otro}` : "") : `Pasar a ${b.dataset.modoApp === "mant" ? "Mantenimiento" : "Proyectos"}`;
   });
 }
 addEventListener("resize", () => requestAnimationFrame(ajustarModos));
+// menú «+» (barra angosta): Nuevo punto / Nuevo polígono
+function cerrarMenuMas() { const m = $("#menu-mas"); if (m && !m.hidden) { m.hidden = true; $("#boton-mas").setAttribute("aria-expanded", "false"); } }
+document.addEventListener("click", (e) => {
+  const bm = e.target.closest?.("#boton-mas");
+  if (bm) {
+    const m = $("#menu-mas");
+    if (!m.hidden) return cerrarMenuMas();
+    m.querySelectorAll("[data-mas]").forEach((it) => (it.hidden = !!document.getElementById(it.dataset.mas)?.hidden));
+    const r = bm.getBoundingClientRect();   // fijo en pantalla: la barra recorta lo que se sale
+    m.style.top = Math.round(r.bottom + 6) + "px"; m.style.right = Math.max(8, Math.round(innerWidth - r.right)) + "px";
+    m.hidden = false; bm.setAttribute("aria-expanded", "true");
+    m.querySelector("[data-mas]:not([hidden])")?.focus();
+    return;
+  }
+  const it = e.target.closest?.("[data-mas]");
+  if (it) { cerrarMenuMas(); document.getElementById(it.dataset.mas)?.click(); return; }
+  if (!e.target.closest?.("#menu-mas")) cerrarMenuMas();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarMenuMas(); });
 function cambiarModo(m) {
   if (m === S.modo) return;
   if (S.abierta) { S.abierta = null; $("#ficha").hidden = true; fichaAlCostado(false); }

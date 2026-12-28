@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2026-12-28-03">
+  <link rel="stylesheet" href="styles.css?v=2026-12-28-04">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 9 29h3l1.6-6h4.8l1.6 6h3L16 3Zm0 8 1.8 9h-3.6L16 11Z' fill='%231B2A35'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -96,6 +96,13 @@
         <button class="boton boton-chico" id="abrir-tabla" type="button" title="Tabla con todos los valores de una capa, como en QGIS; desde ahí se exporta a PDF y Excel">Tabla</button>
         <button class="boton boton-chico boton-nuevo" id="boton-nuevo" hidden title="Agregar un punto: estructura, obra, relevamiento o mojón">+ <span class="palabra-nuevo">Nuevo </span><span class="pal-cap">punto</span></button>
         <button class="boton boton-chico boton-nuevo" id="boton-poligono" hidden title="Agregar un polígono: triángulo o padrón">+ <span class="palabra-nuevo">Nuevo </span><span class="pal-cap">polígono</span></button>
+        <div class="menu-mas-caja" hidden>
+          <button class="boton boton-chico boton-nuevo boton-mas" id="boton-mas" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Agregar" title="Agregar un punto o un polígono"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+          <div class="menu-mas" id="menu-mas" role="menu" hidden>
+            <button type="button" role="menuitem" data-mas="boton-nuevo"><b>Nuevo punto</b><small>Estructura, obra, relevamiento o mojón</small></button>
+            <button type="button" role="menuitem" data-mas="boton-poligono"><b>Nuevo polígono</b><small>Triángulo o padrón</small></button>
+          </div>
+        </div>
         <button class="boton boton-chico boton-icono boton-sol" id="boton-sol" type="button" aria-pressed="false" aria-label="Modo sol" title="Modo sol: pantalla clara y letra más grande para usar al aire libre"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></button>
         <button class="boton boton-chico boton-icono" id="recargar" type="button" aria-label="Recargar la página" title="Recargar la página"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M20 4v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
@@ -192,6 +199,6 @@
 
   <div class="avisos" id="avisos" aria-live="polite"></div>
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="app.js?v=2026-12-28-03"></script>
+  <script type="module" src="app.js?v=2026-12-28-04"></script>
 </body>
 </html>
