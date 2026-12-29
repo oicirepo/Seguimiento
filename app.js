@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-28-04";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-29-01";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -7257,7 +7257,7 @@ function enlazarHerramientas(ficha, tipo, o) {
   MD.revisarHerramientas = () => botones[0].isConnected && revisar();   // al cerrar las mediciones (pudo cargar o borrar)
 }
 
-// ---- cargas previstas (del perfil) y cargas reales (de la estructura), con la comparación por peso
+// ---- cargas previstas (del perfil) y cargas reales (de la estructura), con el total instalado
 const ICONO_CARGAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M12 6l-5 2v4l5-2M12 6l5 2v4l-5-2M12 14l-3 1.2v2.6l3-1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
 const kg = (v) => `${numero(v, 0)} kg`;
 const pesoTxt = (v) => `${numero(Number(v), Number.isInteger(Number(v)) ? 0 : 1)} kg`;
@@ -7297,23 +7297,21 @@ function tablaPrevistasHtml(filas) {
     </tbody><tfoot><tr><td colspan="2">Total</td><td>${numero(ant, 0)}</td><td></td><td></td><td>${kg(peso)}${sin ? " *" : ""}</td></tr></tfoot></table></div>
     ${sin ? `<p class="nota">* ${sin === 1 ? "Una fila no tiene" : `${sin} filas no tienen`} peso: el total no las cuenta. El peso de cada antena se carga en el perfil.</p>` : ""}`;
 }
-function comparacionHtml(previstas, reales) {
-  const P = totalesCargas(previstas), R = totalesCargas(reales);
-  if (!R.size) return `<p class="nota">Cuando cargues las cargas reales, acá se comparan por peso con las previstas.</p>`;
-  const claves = [...new Set([...P.keys(), ...R.keys()])].sort((a, b) => (Number(b) || -1) - (Number(a) || -1));
-  const fila = (etq, p, r, total) => {
-    const faltaP = !p || p.sinPeso > 0, faltaR = !r || r.sinPeso > 0;
-    const pp = p?.peso || 0, rp = r?.peso || 0, dif = rp - pp;
-    const estado = !p ? '<span class="cmp-mal">no prevista</span>'
-      : faltaP || faltaR ? '<span class="falta">faltan pesos</span>'
-      : dif > 0 ? `<span class="cmp-mal">supera ${pp ? numero((dif / pp) * 100, 0) + " %" : ""}</span>` : `<span class="cmp-bien">dentro (${pp ? numero((rp / pp) * 100, 0) : 0} %)</span>`;
-    return `<tr${total ? ' class="total"' : ""}><td>${etq}</td><td>${p ? numero(p.antenas, 0) : "—"} / ${r ? numero(r.antenas, 0) : "—"}</td>
-      <td>${p ? kg(pp) + (p.sinPeso ? " *" : "") : "—"}</td><td>${r ? kg(rp) + (r.sinPeso ? " *" : "") : "—"}</td><td>${p && r ? (dif > 0 ? "+" : "") + kg(dif) : "—"}</td><td>${estado}</td></tr>`;
+// Cargas reales: solo el total instalado (cantidad de objetos y peso). La comparación de peso con las previstas se sacó:
+// para la estructura pesa más el viento (área expuesta y altura) que el peso, y eso lo evalúa el ingeniero.
+function resumenCargasHtml(reales, conPropuestas = null) {
+  const sumar = (filas) => {
+    let n = 0, peso = 0, sin = 0;
+    for (const c of filas || []) { const k = numCarga(c.cantidad) ?? 0, pu = numCarga(c.peso); n += k; if (pu == null) sin += k; else peso += pu * k; }
+    return { n, peso, sin };
   };
-  const suma = (m) => { const v = [...m.values()]; return v.length ? { antenas: v.reduce((a, x) => a + x.antenas, 0), peso: v.reduce((a, x) => a + x.peso, 0), sinPeso: v.reduce((a, x) => a + x.sinPeso, 0) } : null; };
-  return `<div class="med-cargas-caja"><table class="med-geo tabla-cargas tabla-cmp"><thead><tr><th>Altura (m)</th><th>Antenas prev. / reales</th><th>Peso previsto</th><th>Peso real</th><th>Diferencia</th><th></th></tr></thead><tbody>
-    ${claves.map((k) => fila(k, P.get(k), R.get(k))).join("")}</tbody><tfoot>${fila("Total", suma(P), suma(R), true)}</tfoot></table></div>
-    <p class="nota">Se compara el peso (peso unitario × cantidad) a cada altura. * Hay filas sin peso: no se cuentan.</p>`;
+  const linea = (t) => `<b>${numero(t.n, 0)} ${t.n === 1 ? "objeto" : "objetos"}</b> · <b>${kg(t.peso)}</b> en total`;
+  const r = sumar(reales);
+  if (!r.n) return `<p class="nota">Todavía no hay objetos instalados.</p>`;
+  const p = conPropuestas ? sumar(conPropuestas) : null;
+  return `<p class="cg-total">${linea(r)}</p>
+    ${r.sin ? `<p class="nota">${r.sin === 1 ? "Un objeto no tiene" : `${numero(r.sin, 0)} objetos no tienen`} peso cargado: no se suma${r.sin === 1 ? "" : "n"}. El peso se carga en el catálogo o en el objeto.</p>` : ""}
+    ${p ? `<p class="nota">Si se aprueban las propuestas pendientes: ${linea(p)}.</p>` : ""}`;
 }
 async function abrirCargas(o, cual) {
   if (cual === "reales") return abrirObjetos(o);
@@ -7589,9 +7587,9 @@ async function abrirObjetos(o) {
         <p class="error" id="ob-error" hidden></p>
         <div class="dos"><button class="boton" type="button" id="ob-cancelar">Cancelar</button><button class="boton boton-primario" type="submit">${C.editando ? "Guardar cambios" : oficina ? "Instalar" : "Proponer instalación"}</button></div>
       </form></div></div>
-      <h3>Comparación con las previstas</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
-      <div id="cg-cmp">${comparacionHtml(C.perfil?.datos?.cargas || [], cmpReal)}</div>
-      ${objs.some((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto") ? `<details class="ob-registro"><summary>Si se aprueban las propuestas pendientes</summary>${comparacionHtml(C.perfil?.datos?.cargas || [], cmpProp)}</details>` : ""}
+      <h3>Total instalado</h3>
+      <div id="cg-cmp">${resumenCargasHtml(cmpReal, objs.some((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto") ? cmpProp : null)}</div>
+      <h3>Perfil de la estructura</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
       <details class="ob-registro" ${datos.registro?.length ? "" : "hidden"}><summary>Registro (${datos.registro?.length || 0})</summary>
         <ul>${(datos.registro || []).map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>
       </div></div>`;

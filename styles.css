@@ -1344,3 +1344,5 @@ html.sol .segmentado label:has(input:checked) { background: #000; color: #fff !i
 .barra.desborda .usuario::-webkit-scrollbar { display: none; }
 .barra.desborda .usuario > * { flex: none; }
 html.sol .menu-mas { border: 2px solid #4A4A4A; }
+.cg-total { margin: 4px 0 6px; font-size: 17px; }
+.cg-total b { font-weight: 700; }
