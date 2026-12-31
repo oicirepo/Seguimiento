@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-03";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-04";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -7688,7 +7688,6 @@ async function abrirObjetos(o) {
         ${selObj ? `<div class="ob-esq-info"><b>${esc(selObj.empresa)}</b>${esAntel(selObj.empresa) ? "" : " <small>cositio</small>"} <br>${numero(Number(selObj.cantidad) || 0, 0)} × ${esc(selObj.nombre)} · ${selObj.altura ?? "—"} m${selObj.peso != null && selObj.peso !== "" ? ` · ${pesoTxt(selObj.peso)} c/u` : ""}${selObj.estado === "propuesto" ? " · <i>propuesto</i>" : selObj.estado === "retiro_propuesto" ? " · <i>retiro propuesto</i>" : ""}${textoDims(dimsDe(selObj)) ? `<br><small>${esc(textoDims(dimsDe(selObj)))}</small>` : ""}</div>`
           : `<p class="ob-esq-ayuda">Tocá un objeto de la lista o del dibujo para marcarlo.</p>`}
         <p class="ob-esq-ayuda">${C.perfil ? `Estructura según el perfil «${esc(C.perfil.nombre)}».` : `Sin perfil: ${tipoEstructura(o) === "mastil" ? "riendas, antirrotores y cara como el Prosecco de 100 m" : "fuste de 1,1 a 0,5 m"}, llevado a ${numero(alturaMetros(o) || 0, 0)} m.`}</p>
-        ${vientoHtml(instalados, C.perfil, cat)}
       </aside>
       <div class="ob-mini-ancla"><button type="button" class="ob-mini" id="ob-mini" aria-label="Volver al esquema" tabindex="-1"></button></div>
       <div class="ob-principal">
@@ -7718,6 +7717,7 @@ async function abrirObjetos(o) {
       </form></div></div>
       <h3>Total instalado</h3>
       <div id="cg-cmp">${resumenCargasHtml(cmpReal, objs.some((x) => x.estado === "propuesto" || x.estado === "retiro_propuesto") ? cmpProp : null)}</div>
+      ${vientoHtml(instalados, C.perfil, cat)}
       <h3>Perfil de la estructura</h3>${elegirPerfilHtml(o, C.perfil, perfil, por)}
       <details class="ob-registro" ${datos.registro?.length ? "" : "hidden"}><summary>Registro (${datos.registro?.length || 0})</summary>
         <ul>${(datos.registro || []).map((r) => `<li><small>${fechaHora(r.cuando)}</small> <b>${esc(r.quien || "—")}</b> ${esc(ACCIONES_OBJ[r.accion] || r.accion)} ${esc(r.detalle || "")}</li>`).join("")}</ul></details>
