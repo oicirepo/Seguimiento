@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-01";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-02";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -4857,7 +4857,8 @@ const HOJA_MIN = 70;
 function aplicarUI() {
   const raiz = document.documentElement.style;
   const app = $("#vista-app");
-  UI.ancho = Math.min(Math.max(UI.ancho, 280), Math.min(680, innerWidth - 200));
+  // mínimo 380 px: con menos, los botones de la ficha (Cargas previstas, Planos…) se cortan
+  UI.ancho = Math.min(Math.max(UI.ancho, 380), Math.min(680, innerWidth - 200));
   UI.alto = Math.min(Math.max(UI.alto, HOJA_MIN + 60), innerHeight - 90);
   raiz.setProperty("--panel", UI.ancho + "px");
   raiz.setProperty("--panel-ancho", movil.matches ? "100%" : UI.ancho + "px");
