@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-29-01";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-01";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -4849,6 +4849,8 @@ document.addEventListener("click", (e) => {
 });
 const UI = { ancho: 380, alto: Math.round(innerHeight * 0.45), plegado: false, modo: "capas" };
 try { Object.assign(UI, JSON.parse(localStorage.getItem(CLAVE_UI) || "{}")); } catch (e) { /* valores de siempre */ }
+// Ajustes es una pantalla entera: al recargar no se vuelve a abrir sola, queda el panel que había antes
+if (UI.modo === "ajustes") { UI.modo = UI.antes?.modo && UI.antes.modo !== "ajustes" ? UI.antes.modo : "capas"; UI.plegado = UI.antes?.plegado ?? UI.plegado; }
 const guardarUI = () => { try { localStorage.setItem(CLAVE_UI, JSON.stringify(UI)); } catch (e) { /* sin almacenamiento */ } };
 const HOJA_MIN = 70;
 
@@ -4862,6 +4864,8 @@ function aplicarUI() {
   raiz.setProperty("--hoja", UI.alto + "px");
   app.classList.toggle("plegado", UI.plegado);
   if (!TITULOS_PANEL[UI.modo]) UI.modo = "capas";
+  const ajPagina = UI.modo === "ajustes" && !UI.plegado;
+  app.classList.toggle("aj-pagina", ajPagina);
   $("#titulo-panel").textContent = UI.modo === "capas" && S.modo === "mant" ? "Capas de mantenimiento" : TITULOS_PANEL[UI.modo];
   document.querySelectorAll("[data-panel]").forEach((d) => (d.hidden = d.dataset.panel !== UI.modo));
   document.querySelectorAll(".ctrl-paneles a").forEach((a) => {
@@ -4870,8 +4874,9 @@ function aplicarUI() {
     a.setAttribute("aria-pressed", on);
   });
   const b = $("#plegar-panel");
-  b.innerHTML = ICO_CERRAR;
-  b.setAttribute("aria-label", "Cerrar panel");
+  b.innerHTML = ajPagina ? `${ICO_VOLVER} Volver` : ICO_CERRAR;
+  b.className = ajPagina ? "plegar-panel boton boton-chico volver" : "plegar-panel";
+  b.setAttribute("aria-label", ajPagina ? "Volver al mapa" : "Cerrar panel");
   b.title = b.getAttribute("aria-label");
   $("#abrir-panel").hidden = true;
   setTimeout(() => S.mapa && S.mapa.invalidateSize(), 220);
@@ -4891,11 +4896,20 @@ function insignia(modo, n, clase = "") {
 
 // Botones a la izquierda del mapa: abren y cierran el panel de Capas o el de Ajustes.
 function abrirModo(modo) {
+  if (modo === "ajustes" && UI.modo === "ajustes" && !UI.plegado) return cerrarAjustes();
   if (!UI.plegado && UI.modo === modo) return plegar(true);
+  if (modo === "ajustes" && (UI.modo !== "ajustes" || UI.plegado)) UI.antes = { modo: UI.modo === "ajustes" ? "capas" : UI.modo, plegado: UI.plegado };
   UI.modo = modo;
   UI.plegado = false;
   guardarUI(); aplicarUI();
   pintarPanel();
+}
+// Volver de Ajustes (pantalla entera): queda el panel como estaba antes de abrirlo
+function cerrarAjustes() {
+  const a = UI.antes || {};
+  UI.modo = a.modo && a.modo !== "ajustes" ? a.modo : "capas";
+  UI.plegado = a.plegado ?? movil.matches;
+  guardarUI(); aplicarUI(); pintarPanel();
 }
 function agregarBotonesPaneles() {
   const ICONOS = {
@@ -4925,7 +4939,12 @@ function agregarBotonesPaneles() {
 
 function prepararPanel() {
   const asa = $("#asa"), panel = $("#panel");
-  $("#plegar-panel").onclick = () => plegar(!UI.plegado);
+  $("#plegar-panel").onclick = () => (UI.modo === "ajustes" && !UI.plegado ? cerrarAjustes() : plegar(!UI.plegado));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || !$("#vista-app")?.classList.contains("aj-pagina")) return;
+    if (document.querySelector(".admin.pagina:not([hidden]), .medicion:not([hidden]), .dlg-conf, .modal-fondo:not([hidden])")) return;
+    cerrarAjustes();
+  });
   $("#abrir-panel").onclick = () => plegar(false);
   let inicio = null;
   asa.onpointerdown = (ev) => {
@@ -7277,7 +7296,7 @@ function totalesCargas(filas) {
   const t = new Map();
   for (const c of filas || []) {
     const h = numCarga(c.altura), n = numCarga(c.cantidad) ?? 0, pu = numCarga(c.peso);
-    if (!String(c.antena || "").trim() && !String(c.comentario || "").trim()) continue;
+    if (!String(c.antena || "").trim() && !String(c.comentario || "").trim() && !textoDims(dimsDe(c))) continue;
     const k = h == null ? "—" : String(Math.round(h * 10) / 10);
     const x = t.get(k) || { h, antenas: 0, peso: 0, sinPeso: 0 };
     x.antenas += n; if (pu == null) x.sinPeso++; else x.peso += pu * n;
@@ -7290,9 +7309,9 @@ function tablaPrevistasHtml(filas) {
   const orden = [...filas].sort((a, b) => (numCarga(b.altura) ?? -1) - (numCarga(a.altura) ?? -1));
   const tot = [...totalesCargas(filas).values()];
   const peso = tot.reduce((a, x) => a + x.peso, 0), sin = tot.reduce((a, x) => a + x.sinPeso, 0), ant = tot.reduce((a, x) => a + x.antenas, 0);
-  return `<div class="med-cargas-caja"><table class="med-geo tabla-cargas"><thead><tr><th>Altura (m)</th><th>Antena</th><th>Cant.</th><th>Medidas (mm) o comentario</th><th>Peso unit.</th><th>Peso total</th></tr></thead><tbody>
-    ${orden.map((c) => { const pu = numCarga(c.peso), n = numCarga(c.cantidad) ?? 0;
-      return `<tr><td>${esc(c.altura ?? "")}</td><td>${esc(c.antena || "")}</td><td>${esc(c.cantidad ?? "")}</td><td>${esc(c.comentario || "")}</td>
+  return `<div class="med-cargas-caja"><table class="med-geo tabla-cargas"><thead><tr><th>Altura (m)</th><th>Antena</th><th>Cant.</th><th>Medidas <small>(an × al × pr)</small></th><th>Peso unit.</th><th>Peso total</th></tr></thead><tbody>
+    ${orden.map(cargaConMedidas).map((c) => { const pu = numCarga(c.peso), n = numCarga(c.cantidad) ?? 0, md = dimsCorto(dimsDe(c));
+      return `<tr><td>${esc(c.altura ?? "")}</td><td>${esc(c.antena || "")}</td><td>${esc(c.cantidad ?? "")}</td><td><span class="sin-corte">${esc(md)}</span>${c.comentario ? `${md ? "<br>" : ""}<small>${esc(c.comentario)}</small>` : ""}</td>
         <td>${pu == null ? '<span class="falta">sin peso</span>' : kg(pu)}</td><td>${pu == null ? "—" : kg(pu * n)}</td></tr>`; }).join("")}
     </tbody><tfoot><tr><td colspan="2">Total</td><td>${numero(ant, 0)}</td><td></td><td></td><td>${kg(peso)}${sin ? " *" : ""}</td></tr></tfoot></table></div>
     ${sin ? `<p class="nota">* ${sin === 1 ? "Una fila no tiene" : `${sin} filas no tienen`} peso: el total no las cuenta. El peso de cada antena se carga en el perfil.</p>` : ""}`;
@@ -7312,6 +7331,57 @@ function resumenCargasHtml(reales, conPropuestas = null) {
   return `<p class="cg-total">${linea(r)}</p>
     ${r.sin ? `<p class="nota">${r.sin === 1 ? "Un objeto no tiene" : `${numero(r.sin, 0)} objetos no tienen`} peso cargado: no se suma${r.sin === 1 ? "" : "n"}. El peso se carga en el catálogo o en el objeto.</p>` : ""}
     ${p ? `<p class="nota">Si se aprueban las propuestas pendientes: ${linea(p)}.</p>` : ""}`;
+}
+// Viento (orientativo), debajo del alzado: compara el área que los objetos instalados le ponen de frente al viento,
+// y esa área por su altura («efecto en la base»), con las cargas previstas del perfil. Solo para dar una idea:
+// no usa la velocidad del viento de la zona, la forma de cada antena ni las que se tapan entre sí.
+function vientoHtml(objs, perfil, cat = []) {
+  const sumar = (filas, medidas) => {
+    const m = new Map(); let sin = 0;
+    for (const x of filas || []) {
+      const h = numCarga(x.altura), k = Math.max(0, numCarga(x.cantidad) ?? 0);
+      if (h == null || !k) continue;
+      const a = areaFrente(medidas(x));
+      if (a == null) { sin += k; continue; }
+      const b = Math.round(h); m.set(b, (m.get(b) || 0) + a * k);
+    }
+    const area = [...m.values()].reduce((s, v) => s + v, 0), mom = [...m].reduce((s, [h, v]) => s + h * v, 0);
+    return { m, sin, area, mom };
+  };
+  const dObj = (x) => { const d = dimsDe(x); if (areaFrente(d) != null) return d; const c = cat.find((c) => String(c.id) === String(x.objeto_id)); return c ? dimsDe(c) : d; };
+  const R = sumar(objs, dObj), P = sumar(perfil?.datos?.cargas, (c) => dimsDe(cargaConMedidas(c)));
+  const m2 = (v) => `${numero(v, v < 10 ? 1 : 0)} m²`, pct = (a, b) => Math.round((a / b) * 100);
+  const pie = `<p class="viento-nota">Área de frente: caja = ancho × alto; cilíndrica = círculo del diámetro. Efecto en la base = área × altura. Cada altura se compara con la carga prevista más cercana (hasta 5 m). No reemplaza la verificación del ingeniero.${R.sin ? ` ${R.sin === 1 ? "Un objeto no tiene" : `${numero(R.sin, 0)} objetos no tienen`} medidas: no se cuenta${R.sin === 1 ? "" : "n"}.` : ""}</p>`;
+  if (!objs?.length) return "";
+  if (!R.area) return `<section class="viento"><h4>Viento <small>orientativo</small></h4><p class="viento-linea">Los objetos instalados no tienen medidas: no se puede estimar.</p>${pie}</section>`;
+  if (!P.area) return `<section class="viento"><h4>Viento <small>orientativo</small></h4>
+    <p class="viento-linea">Área de frente instalada: <b>${m2(R.area)}</b>.</p>
+    <p class="viento-linea suave">${perfil ? "El perfil no tiene medidas en sus cargas previstas" : "La estructura no tiene perfil"}: no se puede comparar con lo previsto.</p>${pie}</section>`;
+  const p = pct(R.mom, P.mom), estado = p > 100 ? "mal" : p > 90 ? "justo" : "bien";
+  // cada altura instalada se compara con la carga prevista más cercana, si está a 5 m o menos
+  const niveles = [...P.m.keys()], cerca = new Map();
+  for (const [h, a] of R.m) {
+    const hp = niveles.reduce((mej, x) => (Math.abs(x - h) <= 5 && (mej == null || Math.abs(x - h) < Math.abs(mej - h)) ? x : mej), null);
+    const k = hp ?? h; cerca.set(k, (cerca.get(k) || 0) + a);
+  }
+  R.m = cerca;
+  const alturas = [...new Set([...R.m.keys(), ...P.m.keys()])].sort((a, b) => b - a);
+  const avisos = alturas.map((h) => { const r = R.m.get(h) || 0, q = P.m.get(h) || 0;
+    if (r > 0.005 && !q) return { h, txt: `a ${h} m hay ${m2(r)} sin carga prevista cerca`, cls: "nueva" };
+    if (q && r > q * 1.05) return { h, txt: `a ${h} m: ${m2(r)} de ${m2(q)} previstos (${pct(r, q)} %)`, cls: "mal" };
+    return null; }).filter(Boolean);
+  const max = Math.max(...alturas.map((h) => Math.max(R.m.get(h) || 0, P.m.get(h) || 0)));
+  const ancho = (v) => `${Math.max(v ? 2 : 0, (v / max) * 100).toFixed(1)}%`;
+  const ESCALA = 150;   // la barra llega hasta 150 % de lo previsto; la marca es el 100 %
+  return `<section class="viento"><h4>Viento <small>orientativo</small></h4>
+    <p class="viento-linea"><b class="v-${estado}">Efecto en la base: ${p} %</b> de lo previsto · área ${m2(R.area)} de ${m2(P.area)}</p>
+    <div class="viento-medidor" role="img" aria-label="${p} % de lo previsto"><i class="v-${estado}" style="width:${Math.min(p, ESCALA) / ESCALA * 100}%"></i><b style="left:${100 / ESCALA * 100}%"></b></div>
+    ${avisos.length ? `<ul class="viento-avisos">${avisos.slice(0, 3).map((a) => `<li class="v-${a.cls}">${a.cls === "mal" ? "▲ " : ""}${a.txt.replace(/^a /, "A ")}</li>`).join("")}${avisos.length > 3 ? `<li>y ${avisos.length - 3} alturas más</li>` : ""}</ul>` : ""}
+    <details class="viento-detalle"><summary>Por altura</summary>
+      <div class="viento-niveles">${alturas.map((h) => { const r = R.m.get(h) || 0, q = P.m.get(h) || 0, cls = !q ? "nueva" : r > q * 1.05 ? "mal" : "";
+        return `<div class="viento-nivel"><span class="h">${h} m</span><span class="barras"><i class="prev" style="width:${ancho(q)}"></i><i class="inst ${cls}" style="width:${ancho(r)}"></i></span><span class="v">${numero(r, 1)}${q ? ` / ${numero(q, 1)}` : ""}</span></div>`; }).join("")}</div>
+      <p class="viento-ley"><span class="prev"></span>Previsto <span class="inst"></span>Instalado · m² instalado / previsto</p>
+    </details>${pie}</section>`;
 }
 async function abrirCargas(o, cual) {
   if (cual === "reales") return abrirObjetos(o);
@@ -7361,33 +7431,90 @@ const fechaHora = (v) => { if (!v) return ""; const d = new Date(v); if (isNaN(d
 const objComoCarga = (x) => ({ antena: x.nombre, altura: x.altura, cantidad: x.cantidad, peso: x.peso, comentario: x.medidas });
 const empresasDe = (c) => (Array.isArray(c?.empresas) && c.empresas.length ? c.empresas : c?.empresa ? [c.empresa] : []);
 const usaEmpresa = (c, e) => !e || empresasDe(c).some((x) => x.toUpperCase() === String(e).toUpperCase());
-// medidas de un objeto: ancho, profundidad y alto (mm) y diámetro (cm); si solo hay texto viejo «alto x ancho x prof.», se lee de ahí
+// ---- medidas de un objeto o de una carga prevista. Dos formas:
+//   caja (cubo):   ancho, alto y profundidad, en mm
+//   cilíndrica:    diámetro (cm) y profundidad (mm), como un radioenlace
+// La forma no se guarda aparte en el catálogo ni en los objetos: sale de los campos que tienen valor.
+// Si solo hay texto (lo que se escribía antes, p. ej. «3000 x 500 x 200 · nivel 1» o «Ø 600»), se pasa a números:
+//   tres números = alto x ancho x prof. (como el pliego); con «(an × pr × al)» al final, en ese orden;
+//   dos números = el mayor es el alto y el menor el ancho; Ø sin unidad = mm (Ø 600 → 60 cm).
+const RE_DIAM = /[ØøΦ⌀]\s*(\d+(?:[.,]\d+)?)\s*(cm|mm|m(?![a-z]))?/i;
+const RE_CAJA = /(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?(?:\s*[x×X]\s*(\d+(?:[.,]\d+)?))?\s*(?:mm)?\s*(\((?:an|ancho)\s*[x×]\s*(?:pr|prof)\.?\s*[x×]\s*(?:al|alto)\))?/;
+function medidasDeTexto(t) {
+  t = String(t || ""); const num = (v) => Number(String(v).replace(",", "."));
+  const limpiar = (r) => r.replace(/^[\s·,;:-]+|[\s·,;:-]+$/g, "").replace(/\s*·\s*·\s*/g, " · ").trim();
+  let m = t.match(RE_DIAM);
+  if (m) { const v = num(m[1]), u = (m[2] || "mm").toLowerCase(); return { forma: "cilindro", diam: u === "cm" ? v : u === "m" ? v * 100 : v / 10, resto: limpiar(t.replace(m[0], "")) }; }
+  m = t.match(RE_CAJA);
+  if (m) {
+    const a = num(m[1]), b = num(m[2]), c = m[3] != null ? num(m[3]) : null;
+    const d = c == null ? { alto: Math.max(a, b), ancho: Math.min(a, b) } : m[4] ? { ancho: a, prof: b, alto: c } : { alto: a, ancho: b, prof: c };
+    return { forma: "caja", ...d, resto: limpiar(t.replace(m[0], "")) };
+  }
+  return null;
+}
+const formaDe = (d, tipo = "") => (d?.forma === "caja" || d?.forma === "cilindro" ? d.forma
+  : d?.diam != null && d?.ancho == null && d?.alto == null ? "cilindro" : d?.ancho != null || d?.alto != null ? "caja" : tipo === "Radioenlace" ? "cilindro" : "caja");
 function dimsDe(x) {
   const n = (v) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
   let d = { ancho: n(x?.ancho_mm), prof: n(x?.prof_mm), alto: n(x?.alto_mm), diam: n(x?.diametro_cm) };
-  if (d.ancho == null && d.prof == null && d.alto == null) {
-    const m = String(x?.dimensiones || x?.medidas || "").match(/(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×X]\s*(\d+(?:[.,]\d+)?)/);
-    if (m) { const v = m.slice(1, 4).map((t) => Number(t.replace(",", "."))); d = { ...d, alto: v[0], ancho: v[1], prof: v[2] }; }
+  if (d.ancho == null && d.prof == null && d.alto == null && d.diam == null) {
+    const t = medidasDeTexto(x?.dimensiones || x?.medidas || x?.comentario);
+    if (t) d = { ancho: t.ancho ?? null, prof: t.prof ?? null, alto: t.alto ?? null, diam: t.diam ?? null };
   }
+  d.forma = formaDe({ ...d, forma: x?.forma }, x?.tipo);
   return d;
 }
-const textoDims = (d) => [d.ancho != null || d.prof != null || d.alto != null ? `ancho ${d.ancho ?? "—"} · prof. ${d.prof ?? "—"} · alto ${d.alto ?? "—"} mm` : "",
-  d.diam != null ? `Ø ${numero(d.diam, 0)} cm` : ""].filter(Boolean).join(" · ");
+// área que el objeto le pone de frente al viento (m²), sin contar la cantidad: caja = ancho × alto; cilíndrico = círculo del diámetro
+const areaFrente = (d) => (formaDe(d) === "cilindro" ? (d.diam ? Math.PI * (d.diam / 100) ** 2 / 4 : null) : d.ancho && d.alto ? (d.ancho / 1000) * (d.alto / 1000) : null);
+const textoDims = (d) => {
+  if (!d) return "";
+  if (formaDe(d) === "cilindro") return d.diam != null || d.prof != null ? [d.diam != null ? `Ø ${numero(d.diam, Number.isInteger(d.diam) ? 0 : 1)} cm` : "", d.prof != null ? `prof. ${d.prof} mm` : ""].filter(Boolean).join(" · ") : "";
+  return d.ancho != null || d.prof != null || d.alto != null ? `ancho ${d.ancho ?? "—"} · alto ${d.alto ?? "—"} · prof. ${d.prof ?? "—"} mm` : "";
+};
 const medidasCat = (c) => (c ? textoDims(dimsDe(c)) : "");
-// los campos de medidas, con el valor de un objeto: ancho, profundidad y alto; el diámetro, solo para los radioenlaces
-const camposDims = (d = {}, dis = "") => `<div class="tres dims-caja">
-  <label>Ancho (mm)<input name="ancho_mm" inputmode="decimal" value="${d.ancho ?? ""}" ${dis}></label>
-  <label>Profundidad (mm)<input name="prof_mm" inputmode="decimal" value="${d.prof ?? ""}" ${dis}></label>
-  <label>Alto (mm)<input name="alto_mm" inputmode="decimal" value="${d.alto ?? ""}" ${dis}></label></div>
-  <div class="dos dims-diam" hidden><label>Diámetro (cm)<input name="diametro_cm" inputmode="decimal" value="${d.diam ?? ""}" ${dis}></label></div>`;
-// muestra los campos que van con el tipo: radioenlace → diámetro; los demás → ancho, profundidad y alto
-const ajustarDims = (f, tipo) => { const re = tipo === "Radioenlace";
-  f.querySelectorAll(".dims-caja, .dims-nota").forEach((x) => (x.hidden = re)); f.querySelectorAll(".dims-diam, .dims-nota-re").forEach((x) => (x.hidden = !re)); };
-const leerDims = (f) => { const oculto = (k) => f[k].closest("[hidden]"); const v = (k) => (oculto(k) ? null : numCarga(f[k].value)); const d = { ancho_mm: v("ancho_mm"), prof_mm: v("prof_mm"), alto_mm: v("alto_mm"), diametro_cm: v("diametro_cm") };
+// corto, para tablas: caja «an × al × pr mm»; cilíndrica «Ø 120 cm»
+const dimsCorto = (d) => (formaDe(d) === "cilindro" ? (d.diam != null ? `Ø ${numero(d.diam, Number.isInteger(d.diam) ? 0 : 1)} cm` : "")
+  : d.ancho != null || d.alto != null ? `${d.ancho ?? "—"} × ${d.alto ?? "—"}${d.prof != null ? ` × ${d.prof}` : ""} mm` : "");
+// los campos de medidas: la forma y, según ella, ancho, alto y profundidad (caja) o diámetro y profundidad (cilíndrica)
+const camposDims = (d = {}, dis = "", tipo = "") => { const fo = formaDe(d, tipo);
+  return `<div class="dims-forma"><label>Forma<select name="forma" ${dis}><option value="caja" ${fo === "caja" ? "selected" : ""}>Caja (cubo): ancho, alto y profundidad</option><option value="cilindro" ${fo === "cilindro" ? "selected" : ""}>Cilíndrica: diámetro y profundidad</option></select></label></div>
+  <div class="tres dims-campos">
+  <label class="dim-caja" ${fo === "caja" ? "" : "hidden"}>Ancho (mm)<input name="ancho_mm" inputmode="decimal" value="${d.ancho ?? ""}" ${dis}></label>
+  <label class="dim-caja" ${fo === "caja" ? "" : "hidden"}>Alto (mm)<input name="alto_mm" inputmode="decimal" value="${d.alto ?? ""}" ${dis}></label>
+  <label class="dim-cil" ${fo === "cilindro" ? "" : "hidden"}>Diámetro (cm)<input name="diametro_cm" inputmode="decimal" value="${d.diam ?? ""}" ${dis}></label>
+  <label>Profundidad (mm)<input name="prof_mm" inputmode="decimal" value="${d.prof ?? ""}" ${dis}></label></div>`; };
+// muestra los campos de la forma elegida; si nadie la cambió a mano y no hay medidas escritas, la forma sale del tipo
+const mostrarForma = (f) => { const cil = f.forma.value === "cilindro";
+  f.querySelectorAll(".dim-caja, .dims-nota").forEach((x) => (x.hidden = cil)); f.querySelectorAll(".dim-cil, .dims-nota-re").forEach((x) => (x.hidden = !cil)); };
+const ajustarDims = (f, tipo) => {
+  if (!f.forma) return;
+  if (!f.forma.dataset.tocada) {
+    const v = (k) => numCarga(f[k].value);
+    f.forma.value = formaDe({ ancho: v("ancho_mm"), alto: v("alto_mm"), diam: v("diametro_cm") }, tipo);
+  }
+  f.forma.onchange = () => { f.forma.dataset.tocada = "1"; mostrarForma(f); };
+  mostrarForma(f);
+};
+const leerDims = (f) => { const cil = f.forma?.value === "cilindro", v = (k) => numCarga(f[k].value);
+  const d = { forma: cil ? "cilindro" : "caja", ancho_mm: cil ? null : v("ancho_mm"), alto_mm: cil ? null : v("alto_mm"), prof_mm: v("prof_mm"), diametro_cm: cil ? v("diametro_cm") : null };
   // texto también, para una base sin los campos nuevos (alto x ancho x prof., como el pliego)
-  const txt = d.alto_mm != null || d.ancho_mm != null || d.prof_mm != null ? `${d.alto_mm ?? "—"} x ${d.ancho_mm ?? "—"} x ${d.prof_mm ?? "—"}` : d.diametro_cm != null ? `Ø ${d.diametro_cm} cm` : "";
+  const txt = cil ? [d.diametro_cm != null ? `Ø ${d.diametro_cm} cm` : "", d.prof_mm != null ? `prof. ${d.prof_mm} mm` : ""].filter(Boolean).join(" · ")
+    : d.alto_mm != null || d.ancho_mm != null || d.prof_mm != null ? `${d.alto_mm ?? "—"} x ${d.ancho_mm ?? "—"} x ${d.prof_mm ?? "—"}` : "";
   return { ...d, texto: txt }; };
-const ponerDims = (f, d) => { f.ancho_mm.value = d.ancho ?? ""; f.prof_mm.value = d.prof ?? ""; f.alto_mm.value = d.alto ?? ""; f.diametro_cm.value = d.diam ?? ""; };
+const ponerDims = (f, d) => { f.ancho_mm.value = d.ancho ?? ""; f.prof_mm.value = d.prof ?? ""; f.alto_mm.value = d.alto ?? ""; f.diametro_cm.value = d.diam ?? "";
+  if (f.forma && (d.ancho != null || d.alto != null || d.diam != null)) { f.forma.value = formaDe(d); delete f.forma.dataset.tocada; mostrarForma(f); } };
+// carga prevista con sus medidas en números (las viejas, solo con texto en el comentario, se pasan acá)
+function cargaConMedidas(c) {
+  if (!c || c.forma || ["ancho_mm", "alto_mm", "prof_mm", "diametro_cm"].some((k) => c[k] != null && c[k] !== "")) return { ...c, forma: formaDe(dimsDe(c)) };
+  const t = medidasDeTexto(c.comentario);
+  if (!t) {   // sin medidas escritas: parábolas, grillas y estándar son cilíndricas; el diámetro, si el nombre lo trae en metros («(2.0M)»)
+    if (!/PAR[ÁA]BOLA|GRID|EST[ÁA]NDAR|RADIOENLACE|\d\s*FT\b/i.test(c.antena || "")) return { ...c, forma: "caja" };
+    const m = String(c.antena).match(/\(\s*(\d+(?:[.,]\d+)?)\s*M\s*\)/i);
+    return { ...c, forma: "cilindro", diametro_cm: m ? Math.round(Number(m[1].replace(",", ".")) * 1000) / 10 : "" };
+  }
+  return { ...c, forma: t.forma, ancho_mm: t.ancho ?? "", alto_mm: t.alto ?? "", prof_mm: t.prof ?? "", diametro_cm: t.diam ?? "", comentario: t.resto };
+}
 // ---- esquema de elevación de la estructura con sus objetos (Cargas reales)
 // Todo a escala real (10 unidades por metro, igual en alto y en ancho), como el alzado de los planos:
 // cotas a la izquierda, la estructura al centro y, a la derecha, la empresa que usa cada sector.
@@ -7560,6 +7687,7 @@ async function abrirObjetos(o) {
         ${selObj ? `<div class="ob-esq-info"><b>${esc(selObj.empresa)}</b>${esAntel(selObj.empresa) ? "" : " <small>cositio</small>"} <br>${numero(Number(selObj.cantidad) || 0, 0)} × ${esc(selObj.nombre)} · ${selObj.altura ?? "—"} m${selObj.peso != null && selObj.peso !== "" ? ` · ${pesoTxt(selObj.peso)} c/u` : ""}${selObj.estado === "propuesto" ? " · <i>propuesto</i>" : selObj.estado === "retiro_propuesto" ? " · <i>retiro propuesto</i>" : ""}${textoDims(dimsDe(selObj)) ? `<br><small>${esc(textoDims(dimsDe(selObj)))}</small>` : ""}</div>`
           : `<p class="ob-esq-ayuda">Tocá un objeto de la lista o del dibujo para marcarlo.</p>`}
         <p class="ob-esq-ayuda">${C.perfil ? `Estructura según el perfil «${esc(C.perfil.nombre)}».` : `Sin perfil: ${tipoEstructura(o) === "mastil" ? "riendas, antirrotores y cara como el Prosecco de 100 m" : "fuste de 1,1 a 0,5 m"}, llevado a ${numero(alturaMetros(o) || 0, 0)} m.`}</p>
+        ${vientoHtml(instalados, C.perfil, cat)}
       </aside>
       <div class="ob-mini-ancla"><button type="button" class="ob-mini" id="ob-mini" aria-label="Volver al esquema" tabindex="-1"></button></div>
       <div class="ob-principal">
@@ -7854,7 +7982,7 @@ function editarObjetoCatalogo(c, empresas, volver) {
         <input name="otra" placeholder="Otra empresa" autocomplete="off"></fieldset>
       <div class="dos"><label>Tipo<select name="tipo">${TIPOS_OBJETO.map((t) => `<option ${t === (c.tipo || "Otro") ? "selected" : ""}>${t}</option>`).join("")}</select></label>${campo("nombre", "Nombre", 'required placeholder="Ej. RRU 5512"')}</div>
       <div class="dos">${campo("marca", "Marca")}${campo("modelo", "Modelo")}</div>
-      ${camposDims(dimsDe(c))}
+      ${camposDims(dimsDe(c), "", c.tipo)}
       <p class="nota dims-nota">Ancho y profundidad dan la planta; ancho y alto, el alzado.</p><p class="nota dims-nota-re" hidden>El radioenlace se dibuja con su diámetro.</p>
       ${campo("peso", "Peso (kg)", 'inputmode="decimal"')}
       ${campo("nota", "Nota")}
@@ -7871,7 +7999,7 @@ function editarObjetoCatalogo(c, empresas, volver) {
     if (f.otra.value.trim()) emps.push(f.otra.value.trim());
     const d = { empresas: [...new Set(emps)], tipo: f.tipo.value, nombre: f.nombre.value.trim(), marca: f.marca.value.trim(), modelo: f.modelo.value.trim(),
       peso: numCarga(f.peso.value), nota: f.nota.value.trim() };
-    const dm = leerDims(f); Object.assign(d, { ancho_mm: dm.ancho_mm, prof_mm: dm.prof_mm, alto_mm: dm.alto_mm, diametro_cm: dm.diametro_cm, dimensiones: dm.diametro_cm != null && dm.alto_mm == null ? "" : dm.texto });
+    const dm = leerDims(f); Object.assign(d, { ancho_mm: dm.ancho_mm, prof_mm: dm.prof_mm, alto_mm: dm.alto_mm, diametro_cm: dm.diametro_cm, dimensiones: dm.texto });
     if (!d.empresas.length) { err.textContent = "Marcá al menos una empresa."; err.hidden = false; return; }
     d.empresa = d.empresas[0];   // para una base sin la parte de varias empresas
     if (!d.nombre) { err.textContent = "Falta el nombre."; err.hidden = false; f.nombre.focus(); return; }
@@ -8639,14 +8767,22 @@ function perfilDesdeMedicion(m) {
 }
 // ---- cargas previstas del modelo (las mismas columnas que la carga prevista del ART)
 const ANTENAS_ART = ["CELULAR SECTORIAL", "RADIOS", "GRID (0.60M)", "GRID (2,0m)", "ESTANDAR 4FT (1,2M)", "ESTANDAR 7FT (2,1M)"];
-const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], ["cantidad", "Cantidad"], ["peso", "Peso unit. (kg)"], ["comentario", "Medidas (mm) o comentario", "text"]];
+const COLS_CARGAS = [["antena", "Antena", "antena"], ["altura", "Altura (m)"], ["cantidad", "Cantidad"], ["peso", "Peso unit. (kg)"], ["forma", "Forma", "forma"],
+  ["ancho_mm", "Ancho (mm)", "caja"], ["alto_mm", "Alto (mm)", "caja"], ["prof_mm", "Prof. (mm)"], ["diametro_cm", "Ø (cm)", "cil"], ["comentario", "Comentario", "text"]];
 function tablaCargas(filas, dis, vacio = "Todavía no tiene cargas previstas.") {
   const antenas = [...new Set([...ANTENAS_ART, ...(MD.perfiles || []).flatMap((p) => (p.datos?.cargas || []).map((c) => String(c.antena || "").trim())), ...filas.map((c) => String(c.antena || "").trim())].filter(Boolean))];
-  const cuerpo = filas.length ? filas.map((f, i) => `<tr>${COLS_CARGAS.map(([k, t, tipo]) => `<td><input ${tipo === "antena" ? 'list="lista-antenas" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="cargas:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`).join("")}
+  const celda = (f, i, k, t, tipo) => {
+    const fo = f.forma === "cilindro" ? "cilindro" : "caja";
+    if (tipo === "forma") return `<td><select data-fila="cargas:${i}:forma" ${dis} aria-label="Forma ${i + 1}"><option value="caja" ${fo === "caja" ? "selected" : ""}>Caja</option><option value="cilindro" ${fo === "cilindro" ? "selected" : ""}>Cilíndrica</option></select></td>`;
+    if ((tipo === "caja" && fo === "cilindro") || (tipo === "cil" && fo === "caja")) return `<td class="celda-no"></td>`;
+    return `<td><input ${tipo === "antena" ? 'list="lista-antenas" autocomplete="off"' : tipo === "text" ? "" : 'inputmode="decimal"'} data-fila="cargas:${i}:${k}" value="${esc(f[k] ?? "")}" ${dis} aria-label="${t} ${i + 1}"></td>`;
+  };
+  const cuerpo = filas.length ? filas.map((f, i) => `<tr>${COLS_CARGAS.map(([k, t, tipo]) => celda(f, i, k, t, tipo)).join("")}
       <td>${dis ? "" : `<button type="button" class="quitar" data-quitar="cargas:${i}" aria-label="Quitar la carga ${i + 1}">${ICO_CERRAR}</button>`}</td></tr>`).join("")
     : `<tr><td colspan="${COLS_CARGAS.length + 1}" class="nota">${vacio}</td></tr>`;
   return `<div class="med-cargas-caja"><table class="med-geo med-cargas" data-tabla="cargas"><thead><tr>${COLS_CARGAS.map(([, t]) => `<th>${t}</th>`).join("")}<th></th></tr></thead><tbody>${cuerpo}</tbody></table></div>
     <datalist id="lista-antenas">${antenas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    <p class="nota">Caja: ancho × alto es la cara que da al viento. Cilíndrica (parábolas): el diámetro. La profundidad queda anotada.</p>
     ${dis ? "" : `<button type="button" class="boton boton-chico" data-agregar="cargas">+ Agregar carga</button>`}`;
 }
 // ordena las filas de una tabla del perfil por altura: las cargas de arriba hacia abajo, los niveles desde la base;
@@ -8662,6 +8798,10 @@ function ordenarPorAltura(clave, filas) {
 function editarPerfil(pf, volver) {
   const p = pantallaMedicion(), d = pf.datos, puede = editorObra() || editorMant(), dis = puede ? "" : "disabled";
   if (!Array.isArray(d.cargas)) d.cargas = [];
+  // las medidas escritas como texto en el comentario pasan a números (quedan así al guardar)
+  const pasadas = d.cargas.filter((c) => !c.forma && (medidasDeTexto(c.comentario) || cargaConMedidas(c).diametro_cm)).length;
+  d.cargas = d.cargas.map(cargaConMedidas);
+  if (pasadas && puede) pf.medidasPasadas = (pf.medidasPasadas || 0) + pasadas;
   if (pf.tipo === "mastil") {
     if (!Array.isArray(d.empalmes)) d.empalmes = esViejoCompleto(pf) ? (d.niveles || []).filter((n) => /empalme/i.test(n.nombre)) : structuredClone(empalmesDe(pf));
     delete d.niveles_completa; delete d.version;   // formato viejo: ya pasado a «empalmes»
@@ -8688,6 +8828,7 @@ function editarPerfil(pf, volver) {
           ${tablaFilas("riendas", d.riendas, [["nombre", "Rienda", "text"], ["tipo", "Tipo", "text"], ["nominal", "Lectura de referencia"]], dis)}`}
       <h3>Cargas previstas</h3>
       <p class="nota">Antenas que el modelo tiene que soportar, por altura (las que se cargan en la carga prevista del ART).</p>
+      ${pf.medidasPasadas ? `<p class="nota aviso-suave">Las medidas que estaban escritas en el comentario (${pf.medidasPasadas === 1 ? "una carga" : `${pf.medidasPasadas} cargas`}) se pasaron a números. Revisalas y tocá Guardar para que queden así.</p>` : ""}
       ${tablaCargas(d.cargas, dis)}
       ${puede && !pf.nuevo && S.perfil?.admin ? `<button class="boton boton-peligro" type="button" id="pf-borrar">Borrar este perfil</button>` : ""}
       ${puede && !pf.nuevo ? `<button class="boton" type="button" id="pf-duplicar">Duplicar (para otra marca o altura)</button>` : ""}
@@ -8700,6 +8841,7 @@ function editarPerfil(pf, volver) {
   p.querySelector("[data-a-todos]")?.addEventListener("input", (e) => [...d.niveles, ...(d.empalmes || [])].forEach((n) => (n.A = e.target.value)));
   p.querySelectorAll("[data-fila]").forEach((i) => (i.oninput = () => { const [c, n, k] = i.dataset.fila.split(":"); d[c][Number(n)][k] = i.value; }));
   p.querySelectorAll('[data-fila$=":nombre"][list]').forEach((i) => i.addEventListener("change", () => sumarNombreNivel(i)));
+  p.querySelectorAll('select[data-fila$=":forma"]').forEach((i) => i.addEventListener("change", () => editarPerfil(pf, volver)));
   // al terminar de escribir una altura, la tabla se reordena
   p.querySelectorAll('[data-fila$=":altura"]').forEach((i) => i.addEventListener("change", () => {
     const c = i.dataset.fila.split(":")[0];
@@ -8707,7 +8849,7 @@ function editarPerfil(pf, volver) {
   }));
   p.querySelectorAll("[data-agregar]").forEach((b) => (b.onclick = () => {
     const c = b.dataset.agregar, ult = d[c].at(-1) || {};
-    d[c].push(c === "cargas" ? { antena: "", altura: ult.altura ?? "", cantidad: "", comentario: "" } : c === "tramos" ? { nombre: String(d[c].length + 1), ancho: "", altura: "" } : c === "niveles" || c === "empalmes" ? { nombre: c === "empalmes" ? "Empalme" : ult.nombre || "", altura: "", A: d.niveles.find((n) => n.A !== "" && n.A != null)?.A ?? "" } : { nombre: String(d[c].length + 1), tipo: ult.tipo || "", nominal: ult.nominal ?? "" });
+    d[c].push(c === "cargas" ? { antena: "", altura: ult.altura ?? "", cantidad: "", forma: "caja", ancho_mm: "", alto_mm: "", prof_mm: "", diametro_cm: "", comentario: "" } : c === "tramos" ? { nombre: String(d[c].length + 1), ancho: "", altura: "" } : c === "niveles" || c === "empalmes" ? { nombre: c === "empalmes" ? "Empalme" : ult.nombre || "", altura: "", A: d.niveles.find((n) => n.A !== "" && n.A != null)?.A ?? "" } : { nombre: String(d[c].length + 1), tipo: ult.tipo || "", nominal: ult.nominal ?? "" });
     editarPerfil(pf, volver);
     enfocarFilaNueva(p, c);
   }));
@@ -8724,10 +8866,14 @@ function editarPerfil(pf, volver) {
     datos.altura_m = limpio(datos.altura_m);
     for (const c of ["cargas", "niveles", "empalmes", "tramos"]) ordenarPorAltura(c, datos[c]);
     datos.riendas?.sort((a, b) => String(a.nombre ?? "").localeCompare(String(b.nombre ?? ""), "es", { numeric: true }));
-    for (const c of ["tramos", "niveles", "empalmes", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad", "peso"]) if (k in f) f[k] = limpio(f[k]); });
-    // una carga sin antena ni medidas no se guarda (el nombre de la antena queda tal cual, como en el ART)
-    datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario].some((v) => String(v ?? "").trim() !== ""))
-      .map((c) => ({ ...c, antena: String(c.antena || "").trim(), comentario: String(c.comentario || "").trim() }));
+    for (const c of ["tramos", "niveles", "empalmes", "riendas", "cargas"]) datos[c]?.forEach((f) => { for (const k of ["ancho", "altura", "A", "nominal", "cantidad", "peso", "ancho_mm", "alto_mm", "prof_mm", "diametro_cm"]) if (k in f) f[k] = limpio(f[k]); });
+    // una carga sin antena, medidas ni comentario no se guarda (el nombre de la antena queda tal cual, como en el ART);
+    // de las medidas quedan solo las de su forma: caja → ancho, alto y prof.; cilíndrica → diámetro y prof.
+    const MED = ["ancho_mm", "alto_mm", "prof_mm", "diametro_cm"];
+    datos.cargas = (datos.cargas || []).filter((c) => [c.antena, c.comentario, ...MED.map((k) => c[k])].some((v) => String(v ?? "").trim() !== ""))
+      .map((c) => { const cil = c.forma === "cilindro";
+        return { ...c, forma: cil ? "cilindro" : "caja", antena: String(c.antena || "").trim(), comentario: String(c.comentario || "").trim(),
+          ancho_mm: cil ? "" : c.ancho_mm ?? "", alto_mm: cil ? "" : c.alto_mm ?? "", prof_mm: c.prof_mm ?? "", diametro_cm: cil ? c.diametro_cm ?? "" : "" }; });
     try {
       await S.api.guardarPerfil({ id: pf.id, nombre: pf.nombre.trim(), tipo: pf.tipo, datos });
       await cargarPerfiles(true);

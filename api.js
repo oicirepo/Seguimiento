@@ -455,7 +455,11 @@ const mastilDemo = (m, n) => ({
   nombre: `Mástil de ejemplo ${m} m`, tipo: "mastil",
   datos: { fabricante: "Ejemplo", altura_m: m, licitaciones: "P000001", medio_parante: "", desplome_admisible: "",
     niveles: nivelesDemo(NIVELES_DEMO[m], false), empalmes: nivelesDemo(NIVELES_DEMO[m], true).filter((n) => n.nombre === "Empalme"), tolerancia: 30, anclajes: ["A", "B", "C"],
-    riendas: RIENDAS_DEMO[m].map(([nombre, tipo, nominal]) => ({ nombre, tipo, nominal })) } });
+    riendas: RIENDAS_DEMO[m].map(([nombre, tipo, nominal]) => ({ nombre, tipo, nominal })),
+    // cargas previstas con las medidas escritas como texto, como se cargaban antes (la app las pasa a números)
+    cargas: [[0, "CELULAR SECTORIAL", 3, 55, "3000 x 500 x 200 · nivel 1"], [0, "RADIOS", 10, 25, "500 x 560 x 140 · nivel 1"], [-4, "CELULAR SECTORIAL", 3, 46, "3000 x 500 x 200 · nivel 2"],
+      [-8, "GRID (2,0m)", 1, 44, "Ø 2000 · nivel 3"], [-12, "ESTANDAR 7FT (2,1M)", 1, 60, "Ø 2100 · 12 m bajo el tope"], [-22, "ESTANDAR 4FT (1,2M)", 1, 60, "Ø 1200"]]
+      .map(([d, antena, cantidad, peso, comentario]) => ({ altura: m + d, antena, cantidad, peso, comentario })) } });
 export const PERFILES_BASE = [
   { id: "6c0d5d2e-0001-4a3e-9a51-000000000040", nombre: "Monopolo de ejemplo 40 m", tipo: "monopolo",
     datos: { fabricante: "", altura_m: 40, tramos: [{ nombre: "1", ancho: 130, altura: 0 }, { nombre: "2", ancho: 110, altura: 1000 },

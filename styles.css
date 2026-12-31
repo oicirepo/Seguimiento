@@ -606,10 +606,11 @@ body.con-medicion { overflow: hidden; }
 .med-lista .med-grupo { margin: 10px 2px 0; font-size: .82rem; font-weight: 600; color: var(--tinta-suave); }
 .med-lista .med-grupo:first-child { margin-top: 0; }
 .med-cargas-caja { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.med-cargas { min-width: 560px; }
-.med-cargas td:first-child input { min-width: 10.5em; }
-.med-cargas td:nth-child(5) input { min-width: 10em; }
-.med-cargas td:nth-child(2) input, .med-cargas td:nth-child(3) input, .med-cargas td:nth-child(4) input { min-width: 4.5em; }
+.med-cargas { min-width: 980px; }
+.med-cargas td:first-child input { min-width: 11em; }
+.med-cargas td:nth-child(10) input { min-width: 10em; }
+.med-cargas td input[inputmode=decimal] { min-width: 4.8em; }
+.med-cargas td:nth-child(n+6):nth-child(-n+9) { min-width: 5.4em; }
 .tabla-cargas { width: 100%; border-collapse: collapse; font-size: 15px; }
 .tabla-cargas th, .tabla-cargas td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--linea); }
 .tabla-cargas td:nth-child(n+5), .tabla-cargas th:nth-child(n+5) { text-align: right; white-space: nowrap; }
@@ -967,7 +968,8 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 @media (max-width: 480px) { .form .cuatro, .ob-form .cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* medidas: el radioenlace lleva solo el diámetro; los demás, ancho, profundidad y alto */
-.dims-caja[hidden], .dims-diam[hidden], .dims-nota[hidden], .dims-nota-re[hidden] { display: none !important; }
+.dim-caja[hidden], .dim-cil[hidden], .dims-nota[hidden], .dims-nota-re[hidden] { display: none !important; }
+.dims-forma { margin-bottom: 2px; }
 
 /* Verticalidad, Tensiones y Cargas: fuera de la cabecera fija, se van con el scroll */
 .ficha-herramientas { padding: 12px 16px; }
@@ -1346,3 +1348,52 @@ html.sol .segmentado label:has(input:checked) { background: #000; color: #fff !i
 html.sol .menu-mas { border: 2px solid #4A4A4A; }
 .cg-total { margin: 4px 0 6px; font-size: 17px; }
 .cg-total b { font-weight: 700; }
+
+/* ---------- Ajustes: pantalla entera, como los submenús ---------- */
+.app.aj-pagina .panel { position: fixed !important; inset: 0 !important; z-index: 2800; display: flex !important; width: auto !important; height: auto !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: var(--fondo); padding-bottom: env(safe-area-inset-bottom); }
+.app.aj-pagina .asa { display: none !important; }
+.app.aj-pagina .panel-cabeza { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; min-height: 52px;
+  padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--linea-suave); background: var(--barra-fondo); }
+.app.aj-pagina .panel-cabeza h2 { flex: 1; margin: 0; font: 700 17px/1.2 var(--cond); }
+.app.aj-pagina .plegar-panel.volver { width: auto; height: auto; margin: 0; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px 6px 8px; font-size: 15px; color: var(--tinta); background: var(--elevado); }
+.app.aj-pagina .panel-cuerpo { display: block !important; }
+.app.aj-pagina #panel-ajustes { max-width: 720px; margin: 0 auto; padding: 8px 16px 32px; box-sizing: border-box; }
+
+/* ---------- medidas por forma y viento (orientativo) en Cargas reales ---------- */
+.med-cargas td.celda-no { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--linea-suave) 6px 7px); }
+.med-cargas select { width: 100%; min-width: 7.5em; }
+.aviso-suave { border-left: 3px solid var(--acento); padding-left: 8px; }
+.viento { flex: none; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--linea-suave); border-radius: 8px; font-size: 12px; line-height: 1.4; color: var(--tinta-suave); }
+.viento h4 { margin: 0 0 2px; font: 600 13px/1.3 var(--texto); color: var(--tinta); }
+.viento h4 small { font-weight: 400; color: var(--tinta-suave); }
+.viento-linea { margin: 0; }
+.viento-linea b { color: var(--tinta); }
+.viento .v-bien { color: var(--bien); } .viento .v-justo { color: #E8C35A; } .viento .v-mal { color: var(--error); } .viento .v-nueva { color: #E8C35A; }
+.viento-medidor { position: relative; height: 6px; margin: 5px 0 4px; border-radius: 3px; background: var(--linea-suave); }
+.viento-medidor i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: currentColor; }
+.viento-medidor i.v-bien { background: var(--bien); } .viento-medidor i.v-justo { background: #E8C35A; } .viento-medidor i.v-mal { background: var(--error); }
+.viento-medidor b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--tinta); }
+.viento-avisos { margin: 2px 0 0; padding: 0; list-style: none; }
+.viento-detalle { margin-top: 4px; }
+.viento-detalle summary { cursor: pointer; color: var(--tinta); }
+.viento-niveles { display: grid; gap: 4px; margin-top: 6px; }
+.viento-nivel { display: grid; grid-template-columns: 44px 1fr 64px; gap: 6px; align-items: center; }
+.viento-nivel .h { text-align: right; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.viento-nivel .v { font-variant-numeric: tabular-nums; }
+.viento-nivel .barras { display: grid; gap: 2px; }
+.viento-nivel .barras i, .viento-ley span { display: block; height: 5px; border-radius: 2px; background: var(--acento); }
+.viento-nivel .barras i.prev, .viento-ley span.prev { background: #6A6F76; }
+.viento-nivel .barras i.mal { background: var(--error); } .viento-nivel .barras i.nueva { background: #E8C35A; }
+.viento-ley { margin: 6px 0 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.viento-ley span { display: inline-block; width: 12px; margin-left: 6px; }
+.viento-ley span:first-child { margin-left: 0; }
+.viento-nota { margin: 6px 0 0; font-size: 12px; }
+html.sol .viento .v-justo, html.sol .viento .v-nueva { color: #8A6500; }
+html.sol .viento-medidor i.v-justo, html.sol .viento-nivel .barras i.nueva { background: #B88A00; }
+@media (max-width: 979px) {
+  .ob-esq { height: auto; }
+  .ob-esq-dibujo { flex: none; height: 42vh; }
+}
+@media (min-width: 980px) { .ob-esq .viento { max-height: 45%; overflow: auto; } }
+.sin-corte { white-space: nowrap; }
