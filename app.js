@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-02";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-03";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.
@@ -8731,17 +8731,33 @@ async function abrirPerfiles(tipoEst, volver) {
   const licDe = (x) => licitacionesDe(x)[0] || "";
   const orden = [...perfiles].sort((a, b) => (!licDe(a)) - (!licDe(b)) || licDe(a).localeCompare(licDe(b), "es", { numeric: true })
     || (a.tipo === "monopolo" ? 0 : 1) - (b.tipo === "monopolo" ? 0 : 1) || (Number(a.datos.altura_m) || 0) - (Number(b.datos.altura_m) || 0) || a.nombre.localeCompare(b.nombre, "es"));
-  let grupo = null;
-  const cabecera = (x) => {
-    const g = licDe(x);
-    if (g === grupo) return "";
-    grupo = g;
-    return `<li class="med-grupo">${g ? `Licitación ${esc(String(x.datos.licitaciones).split(/[,;\s]+/).filter(Boolean)[0])}` : "Sin licitación"}</li>`;
-  };
+  // agrupados por licitación, cada una se pliega y despliega (se recuerda cuáles quedaron abiertas); arriba, un buscador
+  const CLAVE_ABIERTAS = "obras-oici-perfiles-abiertos-v1";
+  const abiertas = new Set(leerJSON(CLAVE_ABIERTAS) || []);
+  const grupos = new Map();
+  for (const x of orden) { const g = licDe(x); if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(x); }
+  const nombreLic = (l) => (l[0] && licDe(l[0]) ? `Licitación ${esc(String(l[0].datos.licitaciones).split(/[,;\s]+/).filter(Boolean)[0])}` : "Sin licitación");
   const cargasTxt = (x) => (x.datos.cargas?.length ? `${x.datos.cargas.length} ${x.datos.cargas.length === 1 ? "carga prevista" : "cargas previstas"}` : "sin cargas previstas");
+  const itemHtml = (x) => `<li><button type="button" data-perfil="${esc(x.id)}"><span><b>${esc(x.nombre)}</b> <span class="med-chip">${x.tipo === "monopolo" ? "Monopolo" : "Mástil"}</span></span>
+      <small>${esc(x.datos.fabricante || "sin fabricante")}${x.datos.licitaciones ? ` · ${esc(x.datos.licitaciones)}` : ""} · ${x.tipo === "monopolo" ? `${x.datos.tramos?.length || 0} tramos` : `${nivelesDe(x)?.length || 0} niveles${tieneCompleta(x) ? ` + ${empalmesDe(x).length} empalmes` : " · sin empalmes"} · ${x.datos.riendas?.length || 0} riendas por anclaje`} · ${cargasTxt(x)}${x.autor ? ` · cambiado por ${esc(x.autor)}` : ""}</small></button></li>`;
+  if (grupos.size > 1 && !$("#pf-buscar", p)) ul.insertAdjacentHTML("beforebegin", `<div class="form pf-buscar"><label>Buscar licitación<input id="pf-buscar" type="search" placeholder="Ej. P104556" autocomplete="off"></label></div>`);
   ul.innerHTML = (MD.perfilesFalta ? `<li class="nota">Para guardar perfiles hay que correr sql/parte26_perfiles.sql en Neon. Mientras tanto se usan los que vienen con la web.</li>` : "")
-    + orden.map((x) => `${cabecera(x)}<li><button type="button" data-perfil="${esc(x.id)}"><span><b>${esc(x.nombre)}</b> <span class="med-chip">${x.tipo === "monopolo" ? "Monopolo" : "Mástil"}</span></span>
-      <small>${esc(x.datos.fabricante || "sin fabricante")}${x.datos.licitaciones ? ` · ${esc(x.datos.licitaciones)}` : ""} · ${x.tipo === "monopolo" ? `${x.datos.tramos?.length || 0} tramos` : `${nivelesDe(x)?.length || 0} niveles${tieneCompleta(x) ? ` + ${empalmesDe(x).length} empalmes` : " · sin empalmes"} · ${x.datos.riendas?.length || 0} riendas por anclaje`} · ${cargasTxt(x)}${x.autor ? ` · cambiado por ${esc(x.autor)}` : ""}</small></button></li>`).join("");
+    + [...grupos].map(([g, l]) => `<li class="pf-lic" data-lic="${esc(g)}" data-buscar="${esc([g, ...l.map((x) => `${x.datos.licitaciones || ""} ${x.nombre}`)].join(" ").toLowerCase())}">
+      <details ${abiertas.has(g) || grupos.size === 1 ? "open" : ""}><summary>${nombreLic(l)} <small>${l.length} ${l.length === 1 ? "perfil" : "perfiles"}</small></summary>
+      <ul class="med-lista">${l.map(itemHtml).join("")}</ul></details></li>`).join("")
+    + `<li class="nota pf-nada" hidden>No hay perfiles de esa licitación.</li>`;
+  ul.querySelectorAll(".pf-lic details").forEach((d) => d.addEventListener("toggle", () => {
+    if ($("#pf-buscar", p)?.value.trim()) return;   // lo que abre el buscador no se recuerda
+    const g = d.parentElement.dataset.lic; if (d.open) abiertas.add(g); else abiertas.delete(g);
+    escribirJSON(CLAVE_ABIERTAS, [...abiertas]);
+  }));
+  const buscar = $("#pf-buscar", p);
+  if (buscar) buscar.oninput = () => {
+    const t = buscar.value.trim().toLowerCase(); let n = 0;
+    ul.querySelectorAll(".pf-lic").forEach((li) => { const ok = !t || li.dataset.buscar.includes(t); li.hidden = !ok; if (ok) n++;
+      li.querySelector("details").open = t ? ok : abiertas.has(li.dataset.lic); });
+    ul.querySelector(".pf-nada").hidden = n > 0;
+  };
   ul.querySelectorAll("[data-perfil]").forEach((b) => (b.onclick = () => editarPerfil(structuredClone(perfiles.find((x) => x.id === b.dataset.perfil)), () => abrirPerfiles(tipoEst, volver))));
   p.querySelectorAll("[data-nuevo]").forEach((b) => (b.onclick = () => editarPerfil(perfilVacio(b.dataset.nuevo), () => abrirPerfiles(tipoEst, volver))));
 }

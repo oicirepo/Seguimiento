@@ -1397,3 +1397,12 @@ html.sol .viento-medidor i.v-justo, html.sol .viento-nivel .barras i.nueva { bac
 }
 @media (min-width: 980px) { .ob-esq .viento { max-height: 45%; overflow: auto; } }
 .sin-corte { white-space: nowrap; }
+/* perfiles: una sección plegable por licitación y buscador */
+.pf-buscar { display: block; margin: 12px 0 4px; }
+.med-lista > li.pf-lic { padding: 0; border: 0; background: none; }
+.pf-lic > details > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px 4px; font-weight: 600; color: var(--tinta); border-bottom: 1px solid var(--linea-suave); list-style: none; }
+.pf-lic > details > summary::-webkit-details-marker { display: none; }
+.pf-lic > details > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--tinta-suave); border-bottom: 2px solid var(--tinta-suave); transform: rotate(-45deg); transition: transform .15s; margin: 0 4px 0 2px; }
+.pf-lic > details[open] > summary::before { transform: rotate(45deg); }
+.pf-lic > details > summary small { font-weight: 400; color: var(--tinta-suave); }
+.pf-lic > details > .med-lista { margin: 8px 0 12px; }
