@@ -1,4 +1,4 @@
-import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-04";
+import { crearApi, CORREO_ANTEL, guardarAdjuntoLocal, leerAdjuntoLocal, blobABase64 } from "./api.js?v=2026-12-31-05";
 
 // ------------------------------------------------------------ categorías
 // Mismos colores que la simbología de QGIS.

@@ -1023,7 +1023,7 @@ button.cat-item:disabled { cursor: default; opacity: 1; }
 .esq-svg:has(.sel) .esq-obj:not(.sel), .esq-svg:has(.sel) .esq-etq:not(.sel) { opacity: .4; }
 @media (min-width: 980px) {
   .ob-layout { display: grid; grid-template-columns: minmax(360px, 36%) minmax(0, 1fr); gap: 28px; align-items: start; }
-  .ob-esq { margin: 0; padding: 0; border: 0; height: calc(100vh - 110px); top: 0; }
+  .ob-esq { margin: 0; padding: 0; border: 0; height: calc(100vh - 110px); position: sticky; top: 0; }   /* en la compu el alzado queda fijo al bajar */
   .ob-esq-botones { right: 0; top: 0; }
 }
 .ob-modal { position: fixed; inset: 0; z-index: 3100; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -1391,7 +1391,7 @@ html.sol .menu-mas { border: 2px solid #4A4A4A; }
 .viento-nota { margin: 6px 0 0; font-size: 12px; }
 html.sol .viento .v-justo, html.sol .viento .v-nueva { color: #8A6500; }
 html.sol .viento-medidor i.v-justo, html.sol .viento-nivel .barras i.nueva { background: #B88A00; }
-.ob-principal .viento { max-width: 560px; margin: 4px 0 14px; }
+.ob-principal .viento { margin: 4px 0 14px; }
 .sin-corte { white-space: nowrap; }
 /* perfiles: una sección plegable por licitación y buscador */
 .pf-buscar { display: block; margin: 12px 0 4px; }
